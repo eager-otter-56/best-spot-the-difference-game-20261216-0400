@@ -3,7 +3,7 @@
 let ctx = null;
 let muted = false;
 
-export function setMuted(m) { muted = m; }
+export function setMuted(m) { muted = m; if (m) stopMusicBox(); else startMusicBox(); }
 export function isMuted() { return muted; }
 
 function ac() {
@@ -56,3 +56,66 @@ export function sfxStamp() {
 }
 
 export function sfxClick() { tone(520, 0, 0.07, 'triangle', 0.06); }
+
+// --- music-box loop -------------------------------------------------------
+// A slow original waltz for a workshop music box: bright sine partials with
+// a long decay, scheduled a little ahead of the clock. Starts on the first
+// interaction (autoplay rules), stops when muted.
+const MELODY = [
+  // [semitones from A4, beats] — a gentle 3/4 tune in A minor / C major.
+  [0, 1], [3, 1], [7, 1], [12, 2], [7, 1], [3, 1], [5, 1], [8, 1],
+  [7, 2], [3, 1], [0, 1], [-2, 1], [0, 1], [3, 3],
+  [0, 1], [3, 1], [7, 1], [12, 2], [10, 1], [7, 1], [8, 1], [5, 1],
+  [3, 2], [5, 1], [3, 1], [0, 1], [-2, 1], [0, 3],
+];
+const BASS = [[-12, 3], [-17, 3], [-14, 3], [-12, 3], [-12, 3], [-17, 3], [-19, 3], [-12, 3]];
+let musicTimer = null;
+let musicStep = 0;
+let musicNextAt = 0;
+
+function musicNote(semi, at, dur, gain) {
+  const a = ac(); if (!a) return;
+  const freq = 440 * Math.pow(2, semi / 12);
+  for (const [mult, g] of [[1, gain], [2, gain * 0.35], [3, gain * 0.12]]) {
+    const osc = a.createOscillator();
+    const gn = a.createGain();
+    osc.type = 'sine'; osc.frequency.value = freq * mult;
+    gn.gain.setValueAtTime(0, at);
+    gn.gain.linearRampToValueAtTime(g, at + 0.008);
+    gn.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    osc.connect(gn).connect(a.destination);
+    osc.start(at); osc.stop(at + dur + 0.05);
+  }
+}
+
+export function startMusicBox() {
+  if (musicTimer || muted) return;
+  const a = ac(); if (!a) return;
+  musicNextAt = a.currentTime + 0.1;
+  const beat = 0.52;
+  const tick = () => {
+    if (muted) { stopMusicBox(); return; }
+    const now = a.currentTime;
+    while (musicNextAt < now + 0.9) {
+      const [semi, beats] = MELODY[musicStep % MELODY.length];
+      musicNote(semi + 12, musicNextAt, beats * beat * 1.9, 0.045);
+      if (musicStep % 3 === 0) {
+        const [bs] = BASS[Math.floor(musicStep / 3) % BASS.length];
+        musicNote(bs, musicNextAt, beat * 2.6, 0.035);
+      }
+      musicNextAt += beats * beat;
+      musicStep++;
+    }
+  };
+  tick();
+  musicTimer = setInterval(tick, 300);
+}
+
+export function stopMusicBox() {
+  if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+}
+
+export function sfxBlink() {
+  tone(1180, 0, 0.09, 'sine', 0.07);
+  tone(1560, 0.05, 0.12, 'sine', 0.06);
+}

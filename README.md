@@ -31,6 +31,8 @@ pair of slip types. When the ledger is heavy enough, open the case file and
   one too few), `MIRRORED` (left and right swapped), `NUMERAL` (a number
   quietly altered), `MOVED` (shifted from its true spot), `DARKENED` (a
   light that should burn). Every type appears in every town.
+- **A daily town** — a bonus forgery seeded by the calendar date (11 slips,
+  a new town every day), on top of the 24/264 case, never instead of it.
 - **6 suspects** — a clock restorer, a harbour carpenter, a shrine gardener,
   a dye merchant, a lamp-lighter, and a sign-painter. Each leaves a
   signature pair of slip types; the true forger's pair turns up far more
@@ -45,24 +47,33 @@ pair of slip types. When the ledger is heavy enough, open the case file and
 2. **Click a difference on either model** — original or forgery, both count.
    Found slips get numbered twin rings on both panels and a sentence in the
    **evidence ledger** ("the lighthouse lamp was never lit in the forgery").
-3. **Quick finds build your combo multiplier**; wrong clicks cost 10 seconds
-   and break the combo. The huge **SLIPS LEFT** counter, timer, score, and
-   combo live in the brass top bar.
+3. **Quick finds build your streak multiplier** (watch it catch fire);
+   wrong clicks cost 10 seconds and break the streak. The huge **SLIPS
+   LEFT** counter, timer, score, streak, accuracy, and hints live in the
+   brass top bar.
 4. **[L] Twin Loupe** — the signature instrument: two huge brass-rimmed
    magnifiers, one on each model at mirrored positions, moving as one glass.
-5. **[H] Hint** (3 per town, −250 points) — a dashed ring that *narrows,
+5. **Hold [Space] (or [B], or the BLINK button) — the Blink Comparator**:
+   the forgery panel flips to the original while held, so slips jump out
+   by flicker, like an astronomer's blink comparator hunting asteroids.
+6. **[H] Hint** (3 per town, −250 points) — a dashed ring that *narrows,
    never points*: it shrinks around a region holding an unfound slip and
    stops before it gives the slip away.
-6. Clear a town for a **certificate of examination** (stars, accuracy,
+7. Clear a town for a **certificate of examination** (stars, accuracy,
    slip-type breakdown), then open the **case file [C]**, watch the
    suspects' evidence meters fill from your ledger, select with **[1–6]**,
    and accuse with **[Enter]**.
 
-Keys: `L` loupe · `H` hint · `C` case file · `R` restart town ·
-`Esc` atlas/back · `1–6` select suspect (or jump to a shelf in the atlas).
-Progress, stars, and ledger evidence persist in `localStorage` (guarded, so
-private-mode play still works in memory). Small WebAudio chimes, thuds, and
-a stamp thump are synthesised in code — no audio files, no network, no
+Keys: `L` loupe · hold `Space`/`B` blink comparator · `H` hint · `C` case
+file · `R` restart town · `Esc` atlas/back · `1–6` select suspect (or jump
+to a shelf in the atlas). The atlas also carries the **Daily Town** button
+and your **verifier rank** (Apprentice → Chief Examiner as shelves clear;
+a wax stamp seals each completed set). The models are alive: flags wave,
+water shimmers, lamps flicker, chimney smoke drifts, townsfolk stroll,
+the windmill turns. Progress, stars, and ledger evidence persist in
+`localStorage` (guarded, so private-mode play still works in memory). A
+synthesised **music-box waltz** loops under the chimes, thuds, and stamp
+thump — all WebAudio in code, mutable, no audio files, no network, no
 external assets, system fonts only. The stage is a fixed 1280×800 canvas
 scaled to fit the window.
 
@@ -82,7 +93,8 @@ Plain Canvas 2D and ES modules, split by job:
 - `game/src/iso.js` — isometric painting: plinths, three-shaded toy
   buildings with lit windows, trees, lamps, people, signs with carved
   numerals, flags, stalls, and the six landmarks.
-- `game/src/audio.js` — synthesised WebAudio sound effects.
+- `game/src/audio.js` — synthesised WebAudio: chimes, thuds, stamp, and a
+  scheduled music-box loop.
 - `game/src/main.js` — game state, desk UI (top bar, type chips, evidence
   ledger, suspect strip), twin loupe, hint ring, atlas, certificate,
   case file and verdict, input, and deterministic `?shot=` states
@@ -95,7 +107,8 @@ Play: serve the `game/` folder with any static file server and open
 
 Tests: `node tests/logic.test.mjs` — verifies 24 towns, 264 slips, the
 9/10/12/13 ladder, determinism, in-bounds slips with sentences, that the
-forgery really differs, and that the ledger evidence names the culprit.
+forgery really differs, that the ledger evidence names the culprit, the
+date-seeded daily town, and the verifier-rank ladder.
 
 Hand in: `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts` copies
 `game/` and `screenshots/` to the output directory (or pass `--output DIR`)

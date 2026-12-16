@@ -2,10 +2,10 @@
 // A midnight workshop, six shelves of miniature towns, and a copy of each
 // town that someone forged in the dark. Find the slips, fill the evidence
 // ledger, read the signature, and accuse.
-import { SETS, SUSPECTS, SLIP_TYPES, TYPE_BLURB, CULPRIT, TOTAL_SLIPS, evidenceScores } from './data.js';
-import { buildTown, project } from './town.js';
-import { drawScene, panelOrigin, shade, rr } from './iso.js';
-import { sfxFind, sfxWrong, sfxHint, sfxClear, sfxStamp, sfxClick, setMuted, isMuted } from './audio.js';
+import { SETS, SUSPECTS, SLIP_TYPES, TYPE_BLURB, CULPRIT, TOTAL_SLIPS, evidenceScores, verifierRank } from './data.js';
+import { buildTown, buildDailyTown, dailyTownMeta, project } from './town.js';
+import { drawScene, panelOrigin, shade, rr, setSceneTime } from './iso.js';
+import { sfxFind, sfxWrong, sfxHint, sfxClear, sfxStamp, sfxClick, sfxBlink, setMuted, isMuted, startMusicBox } from './audio.js';
 
 const W = 1280, H = 800;
 const canvas = document.getElementById('game');
@@ -29,7 +29,7 @@ const state = {
   foundAt: new Map(),
   score: 0, combo: 0, lastFindAt: -99999,
   timeLeft: 300, elapsed: 0, mistakes: 0, hintsLeft: 3, hintsUsed: 0,
-  loupe: false, mouse: { x: -999, y: -999 },
+  loupe: false, blink: false, daily: false, mouse: { x: -999, y: -999 },
   hint: null,             // {slipId, startedAt}
   popups: [], sparks: [], wrongs: [],
   progress: loadProgress(),
@@ -65,9 +65,27 @@ function evidenceTypes() {
   return out;
 }
 
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function startTown(s, t) {
-  state.setIdx = s; state.townIdx = t;
+  state.setIdx = s; state.townIdx = t; state.daily = false; state.blink = false;
   state.town = buildTown(s, t);
+  beginTown();
+}
+
+function startDaily() {
+  const meta = dailyTownMeta(todayStr());
+  state.setIdx = meta.setIdx; state.townIdx = 2; state.daily = true; state.blink = false;
+  state.town = buildDailyTown(todayStr());
+  beginTown();
+  state.message = `The Daily Forgery (${todayStr()}): 11 slips, a new town every day. Bonus case — the 264 stand.`;
+  state.messageAt = nowMs;
+}
+
+function beginTown() {
   state.found = new Map(); state.foundOrder = []; state.foundAt = new Map();
   state.score = 0; state.combo = 0; state.mistakes = 0;
   state.hintsLeft = 3; state.hintsUsed = 0; state.hint = null;
@@ -107,7 +125,7 @@ function wrap(str, maxChars) {
   return lines;
 }
 function button(x, y, w, h, label, action, opts = {}) {
-  buttons.push({ x, y, w, h, action });
+  buttons.push({ x, y, w, h, action, hold: opts.hold || null });
   const hover = state.mouse.x >= x && state.mouse.x <= x + w && state.mouse.y >= y && state.mouse.y <= y + h;
   rr(ctx, x, y, w, h, 7);
   ctx.fillStyle = opts.active ? '#8a6d1f' : hover ? '#4a3a22' : '#372a18';
@@ -206,25 +224,40 @@ function drawTopBar() {
   text('to find', 128, 61, 'italic 10.5px Georgia, serif', '#cbbd8f', 'center');
 
   text(town.name.toUpperCase(), 186, 30, 'bold 25px Georgia, serif', '#fdf6dd');
-  text(`${town.theme.name} · town ${state.townIdx + 1} of 4 · ${town.timeOfDay} · ${town.slips.length} slips`,
+  text(state.daily
+    ? `DAILY TOWN · ${town.dailyDate} · ${town.theme.short} · ${town.timeOfDay} · ${town.slips.length} slips · bonus`
+    : `${town.theme.name} · town ${state.townIdx + 1} of 4 · ${town.timeOfDay} · ${town.slips.length} slips`,
     187, 55, '13.5px Georgia, serif', '#d9c48f');
 
   const stat = (x, w, label, value, colour = '#fdf6dd') => {
     text(label, x + w / 2, 25, 'bold 10.5px Georgia, serif', '#b8a06a', 'center');
     text(value, x + w / 2, 50, 'bold 26px Georgia, serif', colour, 'center');
   };
-  stat(612, 104, '⏱ TIME', fmtTime(state.timeLeft), state.timeLeft < 30 ? '#ff9d8a' : '#fdf6dd');
-  stat(722, 128, 'SCORE', state.score.toLocaleString('en-US'));
-  stat(856, 92, 'COMBO', '×' + Math.max(1, state.combo), state.combo >= 3 ? '#ffd94d' : '#fdf6dd');
-  stat(952, 76, 'HINTS', '◉'.repeat(state.hintsLeft) + '○'.repeat(3 - state.hintsLeft), '#a8d8ea');
+  const clicks = state.found.size + state.mistakes;
+  const accuracy = clicks ? Math.round((state.found.size / clicks) * 100) : 100;
+  stat(588, 92, '⏱ TIME', fmtTime(state.timeLeft), state.timeLeft < 30 ? '#ff9d8a' : '#fdf6dd');
+  stat(684, 112, 'SCORE', state.score.toLocaleString('en-US'));
+  stat(800, 84, 'STREAK', (state.combo >= 3 ? '🔥' : '') + '×' + Math.max(1, state.combo),
+    state.combo >= 3 ? '#ffd94d' : '#fdf6dd');
+  stat(888, 72, 'ACCURACY', accuracy + '%', accuracy >= 90 ? '#a8e6a8' : '#fdf6dd');
+  stat(964, 60, 'HINTS', '◉'.repeat(state.hintsLeft) + '○'.repeat(3 - state.hintsLeft), '#a8d8ea');
 
-  button(1038, 18, 104, 24, state.loupe ? '◉ LOUPE ON' : '◎ LOUPE [L]', () => toggleLoupe(), { active: state.loupe, size: 11.5 });
-  button(1150, 18, 108, 24, '✦ HINT [H]', () => useHint(), { size: 11.5 });
-  button(1038, 46, 104, 22, '▦ ATLAS [Esc]', () => { state.screen = 'atlas'; sfxClick(); }, { size: 11 });
-  button(1150, 46, 108, 22, isMuted() ? '♪ SOUND OFF' : '♪ SOUND ON', () => setMuted(!isMuted()), { size: 11 });
+  button(1032, 18, 76, 24, state.loupe ? '◉ LOUPE' : '◎ LOUPE', () => toggleLoupe(), { active: state.loupe, size: 11 });
+  button(1112, 18, 72, 24, '✦ HINT', () => useHint(), { size: 11 });
+  button(1188, 18, 70, 24, state.blink ? '◐ BLINK!' : '◐ BLINK',
+    () => {}, { active: state.blink, size: 11, hold: 'blink' });
+  button(1032, 46, 110, 22, '▦ ATLAS [Esc]', () => { state.screen = 'atlas'; sfxClick(); }, { size: 11 });
+  button(1148, 46, 110, 22, isMuted() ? '♪ SOUND OFF' : '♪ SOUND ON', () => setMuted(!isMuted()), { size: 11 });
 }
 
 function toggleLoupe() { state.loupe = !state.loupe; sfxClick(); }
+
+function setBlink(on) {
+  if (state.screen !== 'play') on = false;
+  if (state.blink === on) return;
+  state.blink = on;
+  if (on) sfxBlink();
+}
 
 function useHint() {
   if (state.screen !== 'play' || state.hintsLeft <= 0) return;
@@ -272,39 +305,48 @@ function drawChips() {
 function drawLedger() {
   const x = 12, y = 532, w = 838, h = 256;
   parchment(x, y, w, h, 12);
-  text('✒  EVIDENCE LEDGER', x + 18, y + 21, 'bold 17px Georgia, serif', '#4a2f18');
-  text('every slip, written down in words — the forger’s hand shows in the types',
-    x + 238, y + 22, 'italic 12.5px Georgia, serif', '#7a5c33');
+  text('✒  EVIDENCE LEDGER', x + 18, y + 20, 'bold 17px Georgia, serif', '#4a2f18');
+  const showMsg = state.message && nowMs - state.messageAt < 6000;
+  if (showMsg) {
+    text(state.message, x + w - 52, y + 21, 'italic 12px Georgia, serif', '#8e2323', 'right');
+  } else {
+    text('every slip, written down in words — the forger’s hand shows in the types',
+      x + 238, y + 21, 'italic 12.5px Georgia, serif', '#7a5c33');
+  }
   ctx.strokeStyle = 'rgba(140,105,55,0.55)'; ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.moveTo(x + 16, y + 34); ctx.lineTo(x + w - 16, y + 34); ctx.stroke();
-  drawWaxSeal(x + w - 30, y + 21, 13);
+  ctx.beginPath(); ctx.moveTo(x + 16, y + 33); ctx.lineTo(x + w - 16, y + 33); ctx.stroke();
+  drawWaxSeal(x + w - 30, y + 20, 13);
 
   const entries = state.foundOrder.map((id) => state.town.slips[id]);
   if (!entries.length) {
     text('Nothing yet. Click a difference on either model — original or forgery, both count.',
-      x + 20, y + 62, 'italic 14.5px Georgia, serif', '#7a5c33');
-    text('Wrong clicks cost 10 seconds and break your combo. The twin loupe [L] magnifies both towns at once.',
-      x + 20, y + 86, 'italic 14.5px Georgia, serif', '#7a5c33');
+      x + 20, y + 60, 'italic 14.5px Georgia, serif', '#7a5c33');
+    text('Wrong clicks cost 10 seconds and break your streak. Hold [Space] for the blink comparator,',
+      x + 20, y + 84, 'italic 14.5px Georgia, serif', '#7a5c33');
+    text('or press [L] for the twin loupe that magnifies both towns at once.',
+      x + 20, y + 108, 'italic 14.5px Georgia, serif', '#7a5c33');
   }
+  // Balanced two columns; type tightens as the ledger fills so even a
+  // 13-slip town shows every sentence (7 + 6 rows).
   const colW = (w - 36) / 2;
+  const rowsPerCol = Math.max(3, Math.ceil(entries.length / 2));
+  const tight = rowsPerCol > 5;
+  const rowH = tight ? 29.5 : 39;
+  const fontPx = tight ? 12.5 : 14;
   entries.forEach((slip, i) => {
-    const col = Math.floor(i / 5), row = i % 5;
+    const col = Math.floor(i / rowsPerCol), row = i % rowsPerCol;
     if (col > 1) return;
-    const ex = x + 18 + col * colW, ey = y + 56 + row * 39;
-    // Number badge.
-    ctx.beginPath(); ctx.arc(ex + 11, ey + 8, 10.5, 0, Math.PI * 2);
+    const ex = x + 18 + col * colW, ey = y + 47 + row * rowH;
+    ctx.beginPath(); ctx.arc(ex + 10, ey + 7, tight ? 9.5 : 10.5, 0, Math.PI * 2);
     ctx.fillStyle = '#c0392b'; ctx.fill();
-    ctx.strokeStyle = '#fdf6dd'; ctx.lineWidth = 1.8; ctx.stroke();
-    text(String(i + 1), ex + 11, ey + 8.5, 'bold 12px Georgia, serif', '#fff', 'center');
-    const lines = wrap(slip.sentence, 44).slice(0, 2);
+    ctx.strokeStyle = '#fdf6dd'; ctx.lineWidth = 1.7; ctx.stroke();
+    text(String(i + 1), ex + 10, ey + 7.5, `bold ${tight ? 11 : 12}px Georgia, serif`, '#fff', 'center');
+    const lines = wrap(slip.sentence, tight ? 47 : 44).slice(0, 2);
     lines.forEach((ln, li) => {
-      text(ln, ex + 28, ey + 3 + li * 16, '14px Georgia, serif', '#3d2a14');
+      text(ln, ex + 25, ey + 2 + li * (tight ? 13.5 : 16), `${fontPx}px Georgia, serif`, '#3d2a14');
     });
-    text(slip.type, ex + colW - 14, ey + 3, 'bold 9.5px Georgia, serif', '#a93226', 'right');
+    text(slip.type, ex + colW - 12, ey + 2, 'bold 9px Georgia, serif', '#a93226', 'right');
   });
-  if (state.message && nowMs - state.messageAt < 6000) {
-    text(state.message, x + 18, y + h - 14, 'italic 12.5px Georgia, serif', '#8e2323');
-  }
 }
 
 function drawPortrait(cx, cy, r, suspect, dim = false) {
@@ -399,7 +441,7 @@ function drawHintRing(panel) {
   const slip = state.town.slips[state.hint.slipId];
   if (state.found.has(slip.id)) { state.hint = null; return; }
   const p = slipPoint(slip, panel);
-  const age = FROZEN ? 4300 : nowMs - state.hint.startedAt;
+  const age = FROZEN ? 5000 : nowMs - state.hint.startedAt;
   const t = Math.min(1, age / 5200);
   const r = 168 - t * 96; // narrows toward the slip, never points at it
   ctx.save();
@@ -427,13 +469,13 @@ function drawLoupe() {
   const rel = { x: m.x - srcPanel.x, y: m.y - srcPanel.y };
   const R = 108, zoom = 1.85;
   for (const panel of [PANEL_L, PANEL_R]) {
-    const objects = panel === PANEL_L ? state.town.objects : state.town.forgedObjects;
+    const objects = panel === PANEL_L || state.blink ? state.town.objects : state.town.forgedObjects;
     const cx = panel.x + rel.x, cy = panel.y + rel.y;
     ctx.save();
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
     ctx.translate(cx, cy); ctx.scale(zoom, zoom); ctx.translate(-cx, -cy);
     drawScene(ctx, state.town, objects, panel,
-      panel === PANEL_L ? 'ORIGINAL' : 'FORGERY', '');
+      panel === PANEL_L || state.blink ? 'ORIGINAL' : 'FORGERY', '');
     ctx.restore();
     // Rings magnify too, so found slips stay marked inside the glass.
     ctx.save();
@@ -459,7 +501,7 @@ function drawLoupe() {
     ctx.fillStyle = 'rgba(255,255,255,0.20)'; ctx.fill();
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 5;
-    text(panel === PANEL_L ? '◉ ORIGINAL ×1.9' : '◉ FORGERY ×1.9', cx, cy + R - 15,
+    text(panel === PANEL_L || state.blink ? '◉ ORIGINAL ×1.9' : '◉ FORGERY ×1.9', cx, cy + R - 15,
       'bold 13px Georgia, serif', '#ffe082', 'center');
     ctx.restore();
   }
@@ -511,8 +553,20 @@ function drawPlay() {
   drawTopBar();
   drawScene(ctx, state.town, state.town.objects, PANEL_L,
     'ORIGINAL', `${state.town.name} · as the maker left it`);
-  drawScene(ctx, state.town, state.town.forgedObjects, PANEL_R,
-    'FORGERY', `${state.town.name} · as the forger copied it`);
+  // Blink comparator: while held, the forgery panel flips to the original
+  // so slips jump out by flicker, exactly like an astronomer's comparator.
+  drawScene(ctx, state.town,
+    state.blink ? state.town.objects : state.town.forgedObjects, PANEL_R,
+    state.blink ? '◐ ORIGINAL — BLINK' : 'FORGERY',
+    state.blink ? 'blink comparator: release to see the forgery again'
+      : `${state.town.name} · as the forger copied it`);
+  if (state.blink) {
+    rr(ctx, PANEL_R.x + PANEL_R.w / 2 - 190, PANEL_R.y + 12, 380, 30, 9);
+    ctx.fillStyle = 'rgba(110,31,31,0.92)'; ctx.fill();
+    ctx.strokeStyle = '#ffe082'; ctx.lineWidth = 2; ctx.stroke();
+    text('◐ BLINK COMPARATOR — SHOWING ORIGINAL', PANEL_R.x + PANEL_R.w / 2, PANEL_R.y + 27.5,
+      'bold 14.5px Georgia, serif', '#fff3c4', 'center');
+  }
   drawHintRing(PANEL_L); drawHintRing(PANEL_R);
   drawFoundRings(PANEL_L); drawFoundRings(PANEL_R);
   drawLoupe();
@@ -549,10 +603,20 @@ function drawAtlas() {
   text("THE FORGER'S MODEL TOWNS", W / 2, 36, 'bold 37px Georgia, serif', '#fdf6dd', 'center');
   text('24 dioramas  ·  264 slips  ·  6 sets  ·  one forger among six suspects — name her',
     W / 2, 66, 'italic 16.5px Georgia, serif', '#e8d9a8', 'center');
-  const clearedCount = Object.keys(state.progress.cleared).length;
+  const clearedCount = Object.keys(state.progress.cleared)
+    .filter((k) => /^\d-\d$/.test(k)).length;
   const foundCount = evidenceTypes().length;
   text(`CASE PROGRESS  ${clearedCount}/24 towns cleared  ·  ${foundCount}/${TOTAL_SLIPS} slips in the ledger`,
     30, 86, 'bold 12.5px Georgia, serif', '#b8a06a');
+  text(`⚖ VERIFIER RANK: ${verifierRank(clearedCount)}`,
+    W - 30, 86, 'bold 12.5px Georgia, serif', '#e8c766', 'right');
+  const dailyMeta = dailyTownMeta(todayStr());
+  const dailyDone = !!state.progress.cleared['daily-' + todayStr()];
+  button(24, 14, 232, 32,
+    `☀ DAILY TOWN · 11 slips${dailyDone ? ' · ✓ cleared' : ''}`,
+    () => { startDaily(); sfxClick(); }, { size: 12.5, active: dailyDone });
+  text(`a new forgery every day · today: ${dailyMeta.short}, ${dailyMeta.timeOfDay}`,
+    28, 58, 'italic 11px Georgia, serif', '#b8a06a');
   button(1006, 14, 118, 30, '⚖ CASE FILE', () => { state.screen = 'case'; sfxClick(); }, { size: 13 });
   button(1132, 14, 118, 30, isMuted() ? '♪ SOUND OFF' : '♪ SOUND ON', () => setMuted(!isMuted()), { size: 12 });
 
@@ -566,6 +630,10 @@ function drawAtlas() {
     text(set.short.toUpperCase(), x + colW / 2, 117, 'bold 13.5px Georgia, serif', '#f3e5bb', 'center');
     text(`SET ${['I', 'II', 'III', 'IV', 'V', 'VI'][s]} · 44 slips`, x + colW / 2, 130.5,
       '10.5px Georgia, serif', '#b8a06a', 'center');
+    // A wax stamp seals a shelf once all four of its towns are cleared.
+    if ([0, 1, 2, 3].every((t) => isCleared(s, t))) {
+      drawWaxSeal(x + colW - 15, 121, 13);
+    }
     for (let t = 0; t < 4; t++) {
       const y = 142 + t * 150;
       const unlocked = isUnlocked(s, t);
@@ -575,7 +643,9 @@ function drawAtlas() {
       if (unlocked) {
         ctx.save();
         rr(ctx, x + 6, y + 6, colW - 12, 92, 7); ctx.clip();
-        ctx.drawImage(thumbnail(s, t), x + 6, y + 6, colW - 12, 92);
+        // Crop (never squash) the 380x247 thumbnail to the card's aspect.
+        const tw = colW - 12, srcH = 380 * 92 / tw;
+        ctx.drawImage(thumbnail(s, t), 0, (247 - srcH) / 2, 380, srcH, x + 6, y + 6, tw, 92);
         ctx.restore();
         buttons.push({ x, y, w: colW, h: 146, action: () => { startTown(s, t); sfxClick(); } });
       } else {
@@ -595,7 +665,7 @@ function drawAtlas() {
 
   // Footer: how to play, in one ledger strip.
   parchment(12, 748, W - 24, 42, 10);
-  text('HOW TO PLAY — click a difference on either model · [L] twin loupe · [H] hint narrows, never points · wrong clicks cost 10 s · read the ledger, then accuse.',
+  text('HOW TO PLAY — click a difference on either model · [L] twin loupe · hold [Space] blink comparator · [H] hint narrows, never points · wrong clicks cost 10 s · accuse.',
     W / 2, 769, '13.5px Georgia, serif', '#4a2f18', 'center');
 }
 
@@ -648,6 +718,7 @@ function drawClear() {
     () => { state.screen = 'case'; }, { size: 13 });
 }
 function nextTown() {
+  if (state.daily) return null;
   if (state.townIdx < 3) return [state.setIdx, state.townIdx + 1];
   if (state.setIdx < 5) return [state.setIdx + 1, 0];
   return null;
@@ -741,16 +812,17 @@ function drawVerdict() {
   text(s.name.toUpperCase(), x + w / 2, y + 184, 'bold 34px Georgia, serif', '#3d2a14', 'center');
   text(s.role + ' · accused before the workshop guild', x + w / 2, y + 212,
     'italic 15px Georgia, serif', '#7a5c33', 'center');
+  drawWaxSeal(x + w - 56, y + 54, 32);
   const body = guilty
     ? ['The ledger does not lie. Slip after slip bore her signature —', 'lamps left dark, roofs repainted in the night. Petra Lindqvist,', 'the lamp-lighter, forged all twenty-four towns to sell the', 'originals to a collector across the river.']
     : [`The guild shakes its head. ${s.name.split(' ')[0]}’s signature`, 'does not match the ledger. The true forger is still at work —', 'clear more towns and read the slip types again.'];
-  body.forEach((ln, i) => text(ln, x + w / 2, y + 248 + i * 25, '16px Georgia, serif', '#4a2f18', 'center'));
+  body.forEach((ln, i) => text(ln, x + w / 2, y + 242 + i * 24, '16px Georgia, serif', '#4a2f18', 'center'));
 
   // The stamp, slammed on at an angle.
   const age = FROZEN ? 9999 : nowMs - state.verdictAt;
   const slam = age < 260 ? 1.7 - (age / 260) * 0.7 : 1;
   ctx.save();
-  ctx.translate(x + w / 2, y + 392);
+  ctx.translate(x + w / 2, y + 406);
   ctx.rotate(-0.13); ctx.scale(slam, slam);
   ctx.globalAlpha = age < 120 ? age / 120 : 1;
   rr(ctx, -215, -52, 430, 104, 12);
@@ -763,7 +835,11 @@ function drawVerdict() {
   text(guilty ? '★ CASE CLOSED ★' : 'THE CASE REMAINS OPEN', 0, 28,
     'bold 21px Georgia, serif', guilty ? '#b01e1e' : '#5d6d7e', 'center');
   ctx.restore();
-  drawWaxSeal(x + w - 62, y + h - 58, 36);
+  if (guilty) {
+    const scores = evidenceScores(evidenceTypes());
+    text(`Ledger: ${evidenceTypes().length} slips · signature ${s.types.join(' + ')} · ${scores[state.accused]} matching slips`,
+      x + w / 2, y + 336, 'bold 13.5px Georgia, serif', '#8e2323', 'center');
+  }
   button(x + 70, y + h - 52, 240, 38, guilty ? '▦ BACK TO THE ATLAS' : '◀ RECONSIDER',
     () => { state.accused = null; if (guilty) state.screen = 'atlas'; }, { size: 13.5 });
   if (guilty) {
@@ -776,7 +852,10 @@ function drawVerdict() {
 function tryClick(mx, my) {
   for (let i = buttons.length - 1; i >= 0; i--) {
     const b = buttons[i];
-    if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) { b.action(); return; }
+    if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) {
+      if (b.hold === 'blink') { setBlink(true); return; }
+      b.action(); return;
+    }
   }
   if (state.screen !== 'play') return;
   const panel = inside({ x: mx, y: my }, PANEL_L) ? PANEL_L
@@ -810,7 +889,7 @@ function tryClick(mx, my) {
       state.popups.push({ x: p.x, y: p.y - 62, text: `COMBO ×${state.combo}`, at: nowMs, colour: '#ff9d8a' });
     }
     // Enter the slip into the permanent ledger evidence.
-    const key = townKey(state.setIdx, state.townIdx);
+    const key = state.daily ? 'daily-' + state.town.dailyDate : townKey(state.setIdx, state.townIdx);
     const ev = state.progress.evidence[key] || (state.progress.evidence[key] = []);
     if (ev.length < state.town.slips.length) ev.push(best.type);
     saveProgress();
@@ -840,7 +919,7 @@ function townCleared() {
   if (accuracy >= 88 && state.hintsUsed === 0 && state.timeLeft > 40) stars = 3;
   state.score += Math.round(state.timeLeft) * 5;
   state.clearInfo = { stars, accuracy };
-  const key = townKey(state.setIdx, state.townIdx);
+  const key = state.daily ? 'daily-' + state.town.dailyDate : townKey(state.setIdx, state.townIdx);
   state.progress.cleared[key] = true;
   state.progress.stars[key] = Math.max(state.progress.stars[key] || 0, stars);
   saveProgress();
@@ -859,14 +938,24 @@ function toLogical(e) {
 }
 canvas.addEventListener('pointermove', (e) => { state.mouse = toLogical(e); });
 canvas.addEventListener('pointerdown', (e) => {
+  startMusicBox();
   state.mouse = toLogical(e);
   tryClick(state.mouse.x, state.mouse.y);
 });
+window.addEventListener('pointerup', () => setBlink(false));
+window.addEventListener('blur', () => setBlink(false));
 window.addEventListener('keydown', (e) => {
+  startMusicBox();
   const k = e.key.toLowerCase();
-  if (k === 'l' && state.screen === 'play') toggleLoupe();
+  if ((k === ' ' || k === 'b') && state.screen === 'play') {
+    e.preventDefault();
+    if (!e.repeat) setBlink(true);
+  }
+  else if (k === 'l' && state.screen === 'play') toggleLoupe();
   else if (k === 'h' && state.screen === 'play') useHint();
-  else if (k === 'r' && (state.screen === 'play' || state.screen === 'clear')) startTown(state.setIdx, state.townIdx);
+  else if (k === 'r' && (state.screen === 'play' || state.screen === 'clear')) {
+    if (state.daily) startDaily(); else startTown(state.setIdx, state.townIdx);
+  }
   else if (k === 'c') { state.screen = 'case'; }
   else if (k === 'escape') {
     if (state.accused !== null) state.accused = null;
@@ -882,19 +971,24 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+window.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === ' ' || k === 'b') setBlink(false);
+});
+
 // ---------------------------------------------------------------- shots
 function setupShot() {
   if (SHOT === 'cover') {
-    startTown(0, 3); // The Drowned Bell, 13 slips
+    startTown(4, 3); // Windmill Height, sky gardens at dusk, 13 slips
     const ids = state.town.slips.slice(0, 10).map((s) => s.id);
     ids.forEach((id, i) => {
       state.found.set(id, i + 1); state.foundOrder.push(id); state.foundAt.set(id, -9999);
     });
     state.score = 12480; state.combo = 5; state.timeLeft = 133; state.elapsed = 212;
     state.hintsLeft = 2; state.mistakes = 1;
-    state.message = 'Three slips still hide in the forgery — the ledger is nearly full.';
-    state.messageAt = 0;
-    seedEvidence(10);
+    state.message = 'Three slips still hide — hold [Space] to blink.';
+    state.messageAt = 9000;
+    seedEvidence(44);
   } else if (SHOT === 'loupe') {
     startTown(4, 2); // The Hanging Orchards, 12 slips
     state.town.slips.slice(0, 6).forEach((s, i) => {
@@ -909,7 +1003,7 @@ function setupShot() {
       const db = Math.hypot(pb.x - (PANEL_L.x + 300), pb.y - (PANEL_L.y + 215));
       return da - db;
     });
-    state.mouse = { x: PANEL_L.x + 332, y: PANEL_L.y + 198 };
+    state.mouse = { x: PANEL_L.x + 298, y: PANEL_L.y + 222 };
     state.loupe = true;
     // Hint ring on an unfound slip well away from the glass, inside the panel.
     const hintSlip = unfound.slice().sort((a, b) => {
@@ -917,14 +1011,14 @@ function setupShot() {
         const pt = slipPoint(sl, PANEL_L);
         const rx = pt.x - PANEL_L.x, ry = pt.y - PANEL_L.y;
         const inFrame = rx > 105 && rx < 520 && ry > 95 && ry < 320 ? 0 : -500;
-        return inFrame + Math.hypot(rx - 332, ry - 198);
+        return inFrame + Math.hypot(rx - 298, ry - 222);
       };
       return score(b) - score(a);
     })[0];
-    state.hint = { slipId: hintSlip.id, startedAt: -4300 };
+    state.hint = { slipId: hintSlip.id, startedAt: -5100 };
     state.message = 'Twin loupe on. The hint ring narrows — it never points.';
-    state.messageAt = 0;
-    seedEvidence(16);
+    state.messageAt = 9000;
+    seedEvidence(90);
   } else if (SHOT === 'atlas') {
     state.screen = 'atlas';
     const pattern = [3, 3, 2, 3, 3, 2, 3, 2, 3, 2, 2, 0, 3, 2, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0];
@@ -965,6 +1059,7 @@ function frame(t) {
   const dt = Math.min(0.05, (t - lastT) / 1000);
   lastT = t;
   nowMs = FROZEN ? 10000 : t;
+  setSceneTime(FROZEN ? 4200 : t);
   if (!FROZEN && state.screen === 'play') {
     state.elapsed += dt;
     state.timeLeft = Math.max(0, state.timeLeft - dt);

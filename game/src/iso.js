@@ -12,6 +12,13 @@ export function shade(hex, f) {
   return `rgb(${r},${g},${b})`;
 }
 
+// The scene clock: main.js advances it every frame (frozen for screenshots),
+// and every living detail — flag wave, water shimmer, lamp flicker, drifting
+// clouds, the windmill — reads the same instant on both panels.
+let sceneT = 0;
+export function setSceneTime(t) { sceneT = t; }
+const sway = (phase, speed = 0.006) => Math.sin(sceneT * speed + phase);
+
 export function panelOrigin(panel) {
   return { ox: panel.x + panel.w / 2 - 33, oy: panel.y + 84 };
 }
@@ -58,6 +65,22 @@ export function drawScene(ctx, town, objects, panel, label, labelSub) {
   sky.addColorStop(0, theme.sky[0]); sky.addColorStop(0.55, theme.sky[1]);
   sky.addColorStop(1, shade(theme.ground[1], 0.92));
   ctx.fillStyle = sky; ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
+  // Dusk and golden hour deepen the sky card so lamps and windows glow.
+  if (town.timeOfDay === 'dusk' || town.timeOfDay === 'golden hour') {
+    const deep = ctx.createLinearGradient(0, panel.y, 0, panel.y + panel.h * 0.62);
+    deep.addColorStop(0, town.timeOfDay === 'dusk' ? 'rgba(48,42,110,0.42)' : 'rgba(255,138,60,0.26)');
+    deep.addColorStop(1, 'rgba(48,42,110,0)');
+    ctx.fillStyle = deep; ctx.fillRect(panel.x, panel.y, panel.w, panel.h * 0.62);
+  }
+  if (town.timeOfDay === 'dusk') {
+    // Early stars pricking through.
+    const starRng = makeRng('stars' + town.setIdx);
+    for (let i = 0; i < 42; i++) {
+      const sx2 = panel.x + starRng.next() * panel.w;
+      const sy2 = panel.y + starRng.next() * panel.h * 0.34;
+      ellipse(ctx, sx2, sy2, 1.3, 1.3, `rgba(255,252,230,${0.35 + starRng.next() * 0.55})`);
+    }
+  }
 
   // Sun or moon, clouds, birds, far hills.
   const dusk = town.timeOfDay === 'dusk';
@@ -67,22 +90,56 @@ export function drawScene(ctx, town, objects, panel, label, labelSub) {
   glow.addColorStop(1, 'rgba(255,236,170,0)');
   ctx.fillStyle = glow; ctx.fillRect(sunX - 64, sunY - 64, 128, 128);
   ellipse(ctx, sunX, sunY, dusk ? 17 : 21, dusk ? 17 : 21, dusk ? '#f4f1de' : '#ffd94d');
-  if (dusk) ellipse(ctx, sunX + 8, sunY - 5, 14, 14, theme.sky[0]);
+  if (dusk) {
+    ellipse(ctx, sunX - 5, sunY - 3, 3.4, 3.4, 'rgba(190,185,160,0.55)');
+    ellipse(ctx, sunX + 6, sunY + 5, 2.6, 2.6, 'rgba(190,185,160,0.5)');
+    ellipse(ctx, sunX + 3, sunY - 8, 2, 2, 'rgba(190,185,160,0.45)');
+  }
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  for (const [cx, cy, s] of [[0.16, 0.1, 1], [0.42, 0.06, 0.75], [0.68, 0.14, 0.9]]) {
-    const x = panel.x + cx * panel.w, y = panel.y + cy * panel.h;
+  for (const [cx, cy, s] of [[0.16, 0.1, 1], [0.42, 0.06, 0.75], [0.68, 0.14, 0.9], [0.88, 0.07, 0.6]]) {
+    const drift = ((cx * panel.w + sceneT * 0.009 * s) % (panel.w + 180)) - 90;
+    const x = panel.x + drift, y = panel.y + cy * panel.h;
     ellipse(ctx, x, y, 34 * s, 12 * s, 'rgba(255,255,255,0.85)');
     ellipse(ctx, x + 22 * s, y + 3 * s, 26 * s, 10 * s, 'rgba(255,255,255,0.8)');
     ellipse(ctx, x - 24 * s, y + 4 * s, 24 * s, 9 * s, 'rgba(255,255,255,0.75)');
   }
   ctx.strokeStyle = 'rgba(60,60,80,0.65)'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
   for (const b of town.birds) {
-    const x = panel.x + b.x * panel.w, y = panel.y + b.y * 130, s = 6 * b.s;
+    const bx = ((b.x * panel.w + sceneT * 0.02 * b.s) % (panel.w + 60)) - 30;
+    const x = panel.x + bx, y = panel.y + b.y * 130 + sway(b.x * 20, 0.004) * 4, s = 6 * b.s;
+    const flap = Math.sin(sceneT * 0.02 + b.x * 40) * s * 0.55;
     ctx.beginPath();
-    ctx.moveTo(x - s, y); ctx.quadraticCurveTo(x - s / 2, y - s * 0.7, x, y);
-    ctx.quadraticCurveTo(x + s / 2, y - s * 0.7, x + s, y);
+    ctx.moveTo(x - s, y + flap); ctx.quadraticCurveTo(x - s / 2, y - s * 0.7, x, y);
+    ctx.quadraticCurveTo(x + s / 2, y - s * 0.7, x + s, y + flap);
     ctx.stroke();
   }
+  // Far skyline of the real town beyond the workshop window: rooftops,
+  // chimneys and one spire, hazed by distance. Same on both copies.
+  ctx.fillStyle = 'rgba(90,100,130,0.30)';
+  const skyRng = makeRng('skyline' + town.setIdx);
+  let sx = panel.x - 6;
+  while (sx < panel.x + panel.w) {
+    const bw = 26 + skyRng.next() * 34, bh = 22 + skyRng.next() * 42;
+    const baseY = panel.y + 158;
+    ctx.fillRect(sx, baseY - bh, bw, bh);
+    poly(ctx, [[sx - 3, baseY - bh], [sx + bw + 3, baseY - bh], [sx + bw / 2, baseY - bh - 13]],
+      'rgba(80,88,118,0.34)');
+    if (skyRng.chance(0.3)) ctx.fillRect(sx + bw * 0.65, baseY - bh - 16, 5, 14);
+    sx += bw + 4 + skyRng.next() * 10;
+  }
+  const spireX = panel.x + panel.w * (0.2 + (town.setIdx % 3) * 0.24);
+  poly(ctx, [[spireX - 9, panel.y + 158], [spireX + 9, panel.y + 158],
+    [spireX + 5, panel.y + 96], [spireX, panel.y + 62], [spireX - 5, panel.y + 96]],
+    'rgba(80,88,118,0.38)');
+  // Back hill layer, paler and higher.
+  ctx.fillStyle = shade(theme.ground[1], 0.95);
+  ctx.beginPath();
+  ctx.moveTo(panel.x, panel.y + 138);
+  for (let i = 0; i <= 8; i++) {
+    ctx.lineTo(panel.x + (panel.w / 8) * i, panel.y + 112 + Math.cos(i * 1.3 + town.setIdx * 2) * 17);
+  }
+  ctx.lineTo(panel.x + panel.w, panel.y + 175); ctx.lineTo(panel.x, panel.y + 175);
+  ctx.closePath(); ctx.globalAlpha = 0.45; ctx.fill(); ctx.globalAlpha = 1;
   ctx.fillStyle = shade(theme.ground[1], 0.78);
   ctx.beginPath();
   ctx.moveTo(panel.x, panel.y + 150);
@@ -100,11 +157,43 @@ export function drawScene(ctx, town, objects, panel, label, labelSub) {
   const depth = 30;
   poly(ctx, [[c[3].x, c[3].y], [c[2].x, c[2].y], [c[2].x, c[2].y + depth], [c[3].x, c[3].y + depth]], '#6e4525');
   poly(ctx, [[c[1].x, c[1].y], [c[2].x, c[2].y], [c[2].x, c[2].y + depth], [c[1].x, c[1].y + depth]], '#845631');
-  ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.lineWidth = 1;
-  for (let i = 1; i < 4; i++) {
+  ctx.strokeStyle = 'rgba(0,0,0,0.20)'; ctx.lineWidth = 1;
+  for (let i = 1; i < 5; i++) {
     ctx.beginPath();
-    ctx.moveTo(c[3].x, c[3].y + (depth / 4) * i); ctx.lineTo(c[2].x, c[2].y + (depth / 4) * i);
+    ctx.moveTo(c[3].x, c[3].y + (depth / 5) * i);
+    ctx.quadraticCurveTo((c[3].x + c[2].x) / 2, (c[3].y + c[2].y) / 2 + (depth / 5) * i + 2,
+      c[2].x, c[2].y + (depth / 5) * i);
     ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(c[1].x, c[1].y + (depth / 5) * i); ctx.lineTo(c[2].x, c[2].y + (depth / 5) * i);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(255,215,160,0.16)';
+  for (let i = 0; i < 7; i++) {
+    const t0 = i / 7;
+    ctx.beginPath();
+    ctx.moveTo(c[3].x + (c[2].x - c[3].x) * t0, c[3].y + (c[2].y - c[3].y) * t0 + 4);
+    ctx.lineTo(c[3].x + (c[2].x - c[3].x) * (t0 + 0.1), c[3].y + (c[2].y - c[3].y) * (t0 + 0.1) + 9);
+    ctx.stroke();
+  }
+  // Brass name plaque screwed to the plinth's front face.
+  {
+    const t0 = 0.30;
+    const px = c[3].x + (c[2].x - c[3].x) * t0;
+    const py = c[3].y + (c[2].y - c[3].y) * t0 + depth * 0.52;
+    const ang = Math.atan2(c[2].y - c[3].y, c[2].x - c[3].x);
+    ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+    rr(ctx, -52, -8, 104, 16, 3);
+    const brass = ctx.createLinearGradient(0, -8, 0, 8);
+    brass.addColorStop(0, '#e8c766'); brass.addColorStop(0.5, '#c9a227'); brass.addColorStop(1, '#8a6d1f');
+    ctx.fillStyle = brass; ctx.fill();
+    ctx.strokeStyle = 'rgba(70,50,10,0.8)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#3d2a08'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold 8.5px Georgia, serif';
+    ctx.fillText(town.name.toUpperCase(), 0, 0.5);
+    ellipse(ctx, -47, 0, 1.8, 1.8, '#6e5510');
+    ellipse(ctx, 47, 0, 1.8, 1.8, '#6e5510');
+    ctx.restore();
   }
   poly(ctx, c.map((p) => [p.x, p.y]), '#a9743f');
   poly(ctx, c.map((p) => [p.x, p.y]), null, 'rgba(60,35,15,0.55)');
@@ -117,27 +206,104 @@ export function drawScene(ctx, town, objects, panel, label, labelSub) {
     const base = isPath ? theme.path : theme.ground[(gx + gy) % 2];
     poly(ctx, [[p.x, p.y - hh], [p.x + hw, p.y], [p.x, p.y + hh], [p.x - hw, p.y]], base);
     if (isPath) {
-      ctx.fillStyle = 'rgba(120,90,50,0.25)';
-      ellipse(ctx, p.x - 8, p.y + 2, 3, 1.6, 'rgba(120,90,50,0.3)');
-      ellipse(ctx, p.x + 9, p.y - 3, 2.6, 1.4, 'rgba(120,90,50,0.3)');
+      // Cobbles: a little grid of worn stones along the street.
+      for (const [dx, dy] of [[-14, 0], [0, -5], [14, 0], [-7, 5], [7, 5], [0, 0]]) {
+        ellipse(ctx, p.x + dx, p.y + dy, 4.6, 2.3, 'rgba(150,120,80,0.35)');
+        ellipse(ctx, p.x + dx - 1, p.y + dy - 0.8, 2.6, 1.2, 'rgba(255,250,230,0.35)');
+      }
+      if (gx === 5 && gy === 4) {
+        // The plaza medallion where the two streets cross.
+        ellipse(ctx, p.x, p.y, 21, 10.5, 'rgba(160,60,45,0.4)');
+        ellipse(ctx, p.x, p.y, 14, 7, 'rgba(253,246,221,0.55)');
+        ellipse(ctx, p.x, p.y, 6, 3, 'rgba(160,60,45,0.55)');
+      }
+    } else {
+      // Grass / sand speckle, deterministic per tile.
+      const hsh = ((gx * 73 + gy * 149) % 7) / 7;
+      ellipse(ctx, p.x - 12 + hsh * 20, p.y + 3, 2.4, 1.2, 'rgba(0,0,0,0.10)');
+      ellipse(ctx, p.x + 8 - hsh * 14, p.y - 4, 2, 1, 'rgba(255,255,255,0.16)');
     }
   }
   // Water / ice / sand apron along the front-left edge, per shelf.
   const apron = theme.id === 'arctic' ? '#bcd6ea' : theme.id === 'oasis' ? '#f2dd9e' : theme.water;
-  const a1 = project(-0.7, GRID_H - 0.3, ox, oy), a2 = project(4.4, GRID_H - 0.3, ox, oy);
-  ctx.globalAlpha = 0.85;
-  poly(ctx, [[a1.x, a1.y], [a2.x, a2.y], [a2.x - 26, a2.y + 15], [a1.x - 26, a1.y + 15]], apron);
+  const a1 = project(-0.7, GRID_H - 0.3, ox, oy), a2 = project(5.6, GRID_H - 0.3, ox, oy);
+  ctx.globalAlpha = 0.9;
+  poly(ctx, [[a1.x, a1.y], [a2.x, a2.y], [a2.x - 30, a2.y + 17], [a1.x - 30, a1.y + 17]], apron);
   ctx.globalAlpha = 1;
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.4;
-  for (let i = 0; i < 4; i++) {
-    const wx = a1.x + 30 + i * 62, wy = a1.y + 12 + (i % 2) * 5;
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.4;
+  for (let i = 0; i < 7; i++) {
+    const wx = a1.x + 24 + i * 52 + sway(i * 1.9, 0.003) * 5, wy = a1.y + 11 + (i % 2) * 6;
     ctx.beginPath(); ctx.moveTo(wx, wy); ctx.quadraticCurveTo(wx + 9, wy - 3, wx + 18, wy); ctx.stroke();
+  }
+  if (theme.id === 'arctic') {
+    // Cracks in the ice and two penguins keeping watch.
+    ctx.strokeStyle = 'rgba(90,130,170,0.6)'; ctx.lineWidth = 1.1;
+    for (let i = 0; i < 4; i++) {
+      const cx0 = a1.x + 40 + i * 78, cy0 = a1.y + 8 + (i % 2) * 7;
+      ctx.beginPath(); ctx.moveTo(cx0, cy0);
+      ctx.lineTo(cx0 + 16, cy0 + 4); ctx.lineTo(cx0 + 30, cy0 + 1); ctx.stroke();
+    }
+    for (const [dx, dy] of [[120, 14], [150, 18]]) {
+      const px = a1.x + dx, py = a1.y + dy + Math.abs(sway(dx, 0.01)) * 1.5;
+      ellipse(ctx, px, py - 6, 5, 7.5, '#263238');
+      ellipse(ctx, px, py - 4.5, 3, 5, '#ffffff');
+      ellipse(ctx, px, py - 13, 3.6, 3.4, '#263238');
+      poly(ctx, [[px + 3, py - 13], [px + 8, py - 11.5], [px + 3, py - 10.5]], '#fb8c00');
+    }
+  } else if (theme.id === 'oasis') {
+    // Reeds and lily pads on the pond.
+    ctx.strokeStyle = '#2e7d4f'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      const rx = a1.x + 26 + i * 40, ry = a1.y + 15;
+      ctx.beginPath(); ctx.moveTo(rx, ry);
+      ctx.quadraticCurveTo(rx + sway(i * 2.2, 0.005) * 3, ry - 9, rx + sway(i * 2.2, 0.005) * 5, ry - 16);
+      ctx.stroke();
+    }
+    for (const [dx, dy] of [[90, 12], [210, 16], [300, 11]]) {
+      ellipse(ctx, a1.x + dx, a1.y + dy, 9, 3.6, '#43a047');
+      ellipse(ctx, a1.x + dx + 3, a1.y + dy - 2, 3, 2.4, '#f48fb1');
+    }
+  } else {
+    // Two little sailboats bobbing on the harbour water.
+    for (const [dx, sail, ph] of [[86, '#fdf6dd', 0], [252, theme.roofs[1], 2.4]]) {
+      const bx = a1.x + dx + sway(ph, 0.0025) * 6;
+      const by = a1.y + 13 + sway(ph + 1, 0.006) * 2;
+      poly(ctx, [[bx - 17, by], [bx + 17, by], [bx + 11, by + 8], [bx - 11, by + 8]], '#845631');
+      ctx.strokeStyle = '#6e4525'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, by - 27); ctx.stroke();
+      const billow = sway(ph, 0.008) * 3;
+      ctx.beginPath();
+      ctx.moveTo(bx, by - 27);
+      ctx.quadraticCurveTo(bx + 13 + billow, by - 14, bx + 1, by - 3);
+      ctx.closePath(); ctx.fillStyle = sail; ctx.fill();
+      ctx.strokeStyle = 'rgba(90,60,35,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+      poly(ctx, [[bx, by - 27], [bx - 11, by - 4], [bx, by - 4]], shade(theme.roofs[0], 1));
+    }
+  }
+
+  // Hedges along the back edges of the model.
+  for (let i = 0; i <= 12; i++) {
+    const p1 = project(-0.45 + i * 0.82, -0.45, ox, oy);
+    ellipse(ctx, p1.x, p1.y - 3, 13, 7.5, shade(theme.treeCol[0], 0.72));
+    ellipse(ctx, p1.x - 3, p1.y - 6, 7, 4.5, shade(theme.treeCol[0], 0.95));
+    const p2 = project(-0.45, -0.45 + i * 0.66, ox, oy);
+    if (i <= 12) {
+      ellipse(ctx, p2.x, p2.y - 3, 13, 7.5, shade(theme.treeCol[0], 0.78));
+      ellipse(ctx, p2.x - 3, p2.y - 6, 7, 4.5, shade(theme.treeCol[0], 1.0));
+    }
   }
 
   // Decor scatter under the objects.
   for (const d of town.decor) {
     const p = project(d.gx, d.gy, ox, oy);
-    if (d.kind === 0) ellipse(ctx, p.x, p.y, 2.2, 1.4, d.colour);
+    if (d.kind === 3) {
+      // A flower bed: soil patch with a cluster of blooms.
+      ellipse(ctx, p.x, p.y, 8.5, 4.2, 'rgba(90,60,35,0.45)');
+      for (const [dx, dy] of [[-5, -1], [0, -3], [5, -1], [-2.5, 1.5], [3, 1.5]]) {
+        ellipse(ctx, p.x + dx, p.y + dy, 2.3, 1.9, d.colour);
+        ellipse(ctx, p.x + dx, p.y + dy, 0.9, 0.8, '#fff8e1');
+      }
+    } else if (d.kind === 0) ellipse(ctx, p.x, p.y, 2.2, 1.4, d.colour);
     else if (d.kind === 1) {
       ctx.strokeStyle = shade(theme.ground[1], 0.7); ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 2, p.y - 4);
@@ -149,15 +315,25 @@ export function drawScene(ctx, town, objects, panel, label, labelSub) {
   const sorted = objects.slice().sort((a, b) => (a.gx + a.gy) - (b.gx + b.gy));
   for (const o of sorted) {
     const p = project(o.gx, o.gy, ox, oy);
-    ellipse(ctx, p.x, p.y + 6, 17, 6, 'rgba(40,30,10,0.18)');
+    ellipse(ctx, p.x + 4, p.y + 7, 21, 7.5, 'rgba(40,30,10,0.16)');
+    ellipse(ctx, p.x + 2, p.y + 6, 14, 5, 'rgba(40,30,10,0.16)');
     DRAW[o.kind](ctx, town, o, p.x, p.y);
   }
 
   // Bunting strung across the model's sky — same on both copies.
   drawBunting(ctx, panel, theme.roofs, town.setIdx);
 
-  // Time-of-day wash.
+  // Time-of-day wash, then a warm vignette so the model glows like a
+  // lit exhibit and the panel edges fall into workshop shadow.
   ctx.fillStyle = TIME_TINT[town.timeOfDay];
+  ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
+  const vig = ctx.createRadialGradient(
+    panel.x + panel.w / 2, panel.y + panel.h * 0.44, panel.w * 0.24,
+    panel.x + panel.w / 2, panel.y + panel.h * 0.5, panel.w * 0.72);
+  vig.addColorStop(0, 'rgba(255,214,140,0.10)');
+  vig.addColorStop(0.62, 'rgba(255,214,140,0)');
+  vig.addColorStop(1, 'rgba(43,24,4,0.30)');
+  ctx.fillStyle = vig;
   ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
   ctx.restore();
 
@@ -184,7 +360,8 @@ export function drawScene(ctx, town, objects, panel, label, labelSub) {
 
 function drawBunting(ctx, panel, colours, seed) {
   const rng = makeRng('bunting' + seed);
-  for (const [y0, sag] of [[panel.y + 16, 30], [panel.y + 40, 24]]) {
+  for (const [y0, sag0] of [[panel.y + 16, 30], [panel.y + 40, 24]]) {
+    const sag = sag0 + sway(seed + y0, 0.004) * 2.5;
     ctx.strokeStyle = 'rgba(70,50,30,0.6)'; ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.moveTo(panel.x + 6, y0);
@@ -194,7 +371,7 @@ function drawBunting(ctx, panel, colours, seed) {
       const t = (i + 0.5) / 15;
       const x = panel.x + 6 + (panel.w - 12) * t;
       const y = y0 + sag * 2 * 2 * t * (1 - t) * 0.5 + sag * t * (1 - t);
-      poly(ctx, [[x - 8, y], [x + 8, y], [x, y + 15]], colours[Math.floor(rng.next() * colours.length)]);
+      poly(ctx, [[x - 8, y], [x + 8, y], [x + sway(i * 1.3 + seed, 0.009) * 2.4, y + 15]], colours[Math.floor(rng.next() * colours.length)]);
     }
   }
 }
@@ -230,6 +407,15 @@ function drawBuilding(ctx, town, o, x, y) {
           [wx + w2, wy + skew], [wx - w2, wy],
         ], litWin ? '#ffd94d' : '#5d6d7e', 'rgba(70,45,25,0.7)');
         if (litWin) ellipse(ctx, wx, wy - h2 / 2, 7, 5, 'rgba(255,217,77,0.25)');
+        if (o.flowers && f === 0) {
+          // Window box with geraniums on the ground floor.
+          poly(ctx, [[wx - w2 - 1, wy + skew * 0.4], [wx + w2 + 1, wy + skew],
+            [wx + w2 + 1, wy + skew + 4], [wx - w2 - 1, wy + skew * 0.4 + 4]], '#6e4525');
+          for (const fx of [-3.4, 0, 3.4]) {
+            ellipse(ctx, wx + fx, wy + skew * 0.6 - 1.4, 2.1, 1.8,
+              fx === 0 ? '#ef5350' : '#e91e63');
+          }
+        }
       }
     }
   }
@@ -268,11 +454,45 @@ function drawBuilding(ctx, town, o, x, y) {
     ctx.lineTo(x - 4 + i * 3, top - rh + 2);
     ctx.stroke();
   }
+  if (o.balcony && o.floors >= 2) {
+    // A little balcony on the right face: slab, railing, flower pots.
+    const by = y - h * 0.52;
+    poly(ctx, [[x + 3, by], [x + hw + 3, by - hh + 1], [x + hw + 6, by - hh + 5], [x + 6, by + 4]],
+      '#8a6a3b');
+    ctx.strokeStyle = '#4a2f18'; ctx.lineWidth = 1.3;
+    for (let i = 0; i <= 5; i++) {
+      const rx = x + 6 + i * ((hw - 1) / 5), ry = by + 3 - i * ((hh - 3) / 5);
+      ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx, ry - 8); ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(x + 6, by - 5); ctx.lineTo(x + hw + 5, by - hh - 2);
+    ctx.stroke();
+    ellipse(ctx, x + 12, by - 3, 3, 2.4, '#ef5350');
+    ellipse(ctx, x + 19, by - 6.5, 3, 2.4, '#f7c948');
+  }
+  if (o.dormer) {
+    // Dormer window poking through the right roof slope.
+    const dx = x + 10, dy = top - hh * 0.4;
+    poly(ctx, [[dx - 6, dy], [dx + 6, dy - 3], [dx + 6, dy - 14], [dx - 6, dy - 11]],
+      shade(o.wall, 0.96), 'rgba(70,45,25,0.6)');
+    poly(ctx, [[dx - 7.5, dy - 11], [dx + 7.5, dy - 14], [dx, dy - 21]], shade(o.roof, 0.9));
+    poly(ctx, [[dx - 3.4, dy - 3], [dx + 3.4, dy - 4.7], [dx + 3.4, dy - 11], [dx - 3.4, dy - 9.3]],
+      o.lit ? '#ffd94d' : '#5d6d7e');
+  }
+  if (o.finial) {
+    ctx.strokeStyle = '#8a6d1f'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(x, top - rh - 5); ctx.lineTo(x, top - rh - 13); ctx.stroke();
+    ellipse(ctx, x, top - rh - 15, 3, 3, '#e8c766');
+  }
   if (o.chimney) {
     const cx = x + 11, cy = top - rh + 2;
     poly(ctx, [[cx - 4, cy], [cx + 4, cy - 2], [cx + 4, cy - 13], [cx - 4, cy - 11]], '#a93226');
-    ellipse(ctx, cx + 2, cy - 18, 4, 3, 'rgba(255,255,255,0.75)');
-    ellipse(ctx, cx + 6, cy - 24, 5.5, 4, 'rgba(255,255,255,0.55)');
+    // Smoke puffs rising and drifting, phased per house.
+    for (let i = 0; i < 3; i++) {
+      const ph = ((sceneT * 0.00022 + o.winSeed * 0.001 + i / 3) % 1);
+      ellipse(ctx, cx + 2 + ph * 13, cy - 17 - ph * 17,
+        3.4 + ph * 4.6, 2.6 + ph * 3.2, `rgba(255,255,255,${0.72 - ph * 0.5})`);
+    }
   }
 }
 
@@ -306,6 +526,8 @@ function drawTree(ctx, town, o, x, y) {
     ellipse(ctx, x + 10 * s, y - 24 * s, 13 * s, 11 * s, shade(o.colour, 0.95));
     ellipse(ctx, x, y - 36 * s, 15 * s, 13 * s, shade(o.colour, 1.1));
     ellipse(ctx, x - 5 * s, y - 40 * s, 6 * s, 4.5 * s, 'rgba(255,255,255,0.28)');
+    ellipse(ctx, x - 15 * s, y - 31 * s, 8 * s, 6.5 * s, shade(o.colour, 0.92));
+    ellipse(ctx, x + 15 * s, y - 32 * s, 8 * s, 6.5 * s, shade(o.colour, 1.02));
     if (o.fruit) {
       const rng = makeRng('fruit' + o.winSeed);
       for (let i = 0; i < 7; i++) {
@@ -320,8 +542,9 @@ function drawLamp(ctx, town, o, x, y) {
   ctx.beginPath(); ctx.moveTo(x, y + 5); ctx.lineTo(x, y - 38); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x - 6, y + 6); ctx.lineTo(x + 6, y + 6); ctx.stroke();
   if (o.lit) {
-    const g = ctx.createRadialGradient(x, y - 44, 2, x, y - 44, 26);
-    g.addColorStop(0, 'rgba(255,220,110,0.9)'); g.addColorStop(1, 'rgba(255,220,110,0)');
+    const flick = 0.88 + Math.sin(sceneT * 0.013 + o.id * 2.1) * 0.12;
+    const g = ctx.createRadialGradient(x, y - 44, 2, x, y - 44, 30 * flick);
+    g.addColorStop(0, `rgba(255,220,110,${0.95 * flick})`); g.addColorStop(1, 'rgba(255,220,110,0)');
     ctx.fillStyle = g; ctx.fillRect(x - 26, y - 70, 52, 52);
   }
   poly(ctx, [[x - 6, y - 38], [x + 6, y - 38], [x + 4.5, y - 50], [x - 4.5, y - 50]],
@@ -332,10 +555,13 @@ function drawLamp(ctx, town, o, x, y) {
 
 function drawPerson(ctx, town, o, x, y) {
   const d = o.dir;
+  // A walking bob and swinging legs — the townsfolk are alive.
+  const step = Math.sin(sceneT * 0.011 + o.id * 1.7);
+  y -= Math.abs(step) * 1.7;
   ctx.strokeStyle = '#37474f'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(x, y - 8); ctx.lineTo(x - 4 * d, y + 5);
-  ctx.moveTo(x, y - 8); ctx.lineTo(x + 5 * d, y + 5);
+  ctx.moveTo(x, y - 8); ctx.lineTo(x - 4 * d + step * 3, y + 5);
+  ctx.moveTo(x, y - 8); ctx.lineTo(x + 5 * d - step * 3, y + 5);
   ctx.stroke();
   poly(ctx, [[x - 6, y - 8], [x + 6, y - 8], [x + 4.5, y - 24], [x - 4.5, y - 24]], o.colour);
   ctx.strokeStyle = shade(o.colour, 0.8); ctx.lineWidth = 3;
@@ -347,6 +573,12 @@ function drawPerson(ctx, town, o, x, y) {
     poly(ctx, [[x + 7 * d - 5, y - 12], [x + 7 * d + 5, y - 12], [x + 7 * d + 3.5, y - 4], [x + 7 * d - 3.5, y - 4]], '#b07a45');
     ellipse(ctx, x + 7 * d, y - 12.5, 5, 2, '#e53935');
   }
+  // Scarf fluttering behind.
+  ctx.strokeStyle = shade(o.hat, 1.15); ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x - 3 * d, y - 24);
+  ctx.quadraticCurveTo(x - 9 * d, y - 22 + step * 2, x - 13 * d, y - 18 + step * 3.4);
+  ctx.stroke();
   ellipse(ctx, x, y - 29, 5.4, 5.8, '#f2c9a0');
   ellipse(ctx, x, y - 33.5, 8.5, 2.6, o.hat);
   poly(ctx, [[x - 5, y - 33.5], [x + 5, y - 33.5], [x + 3.6, y - 40], [x - 3.6, y - 40]], shade(o.hat, 0.9));
@@ -399,10 +631,11 @@ function drawFlag(ctx, town, o, x, y) {
   const d = o.dir * (o.flip ? -1 : 1);
   ctx.scale(d, 1);
   // Waving banner: three bands or a disc, mirrored when the slip says so.
+  const wv = sway(o.id * 1.9, 0.01) * 3.2;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.quadraticCurveTo(16, -4, 32, 1);
-  ctx.quadraticCurveTo(16, 7, 0, 13);
+  ctx.quadraticCurveTo(16, -4 + wv, 32, 1 + wv * 1.5);
+  ctx.quadraticCurveTo(16, 7 + wv, 0, 13);
   ctx.closePath();
   ctx.fillStyle = o.colour; ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1; ctx.stroke();
@@ -440,6 +673,18 @@ function drawStall(ctx, town, o, x, y) {
     poly(ctx, [[ax, y - 42], [ax + aw, y - 42], [ax + aw - 4, y - 54], [ax - 4, y - 54]],
       i % 2 ? '#fdf6dd' : o.roof);
   }
+  // Bunting and paper lanterns under the canopy edge.
+  for (let i = 0; i < 7; i++) {
+    const bx = x - hw + 2 + i * ((hw * 2 - 4) / 6);
+    poly(ctx, [[bx - 4, y - 41], [bx + 4, y - 41],
+      [bx + sway(i * 1.4 + o.id, 0.009) * 1.6, y - 34]],
+      i % 2 ? '#f7c948' : o.roof);
+  }
+  for (const dx of [-hw + 5, hw - 5]) {
+    const flick = 0.85 + Math.sin(sceneT * 0.012 + o.id + dx) * 0.15;
+    ellipse(ctx, x + dx, y - 36, 4.6, 5.6, `rgba(255,213,79,${flick})`);
+    ellipse(ctx, x + dx, y - 36, 8.5, 9.5, `rgba(255,213,79,${0.22 * flick})`);
+  }
   ctx.fillStyle = '#4a2f18'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = 'bold 8px Georgia, serif';
   rr(ctx, x - 16, y - 15, 32, 11, 2);
@@ -472,7 +717,8 @@ function drawLandmark(ctx, town, o, x, y) {
       const g = ctx.createRadialGradient(x, y - 96, 3, x, y - 96, 44);
       g.addColorStop(0, 'rgba(255,230,140,0.95)'); g.addColorStop(1, 'rgba(255,230,140,0)');
       ctx.fillStyle = g; ctx.fillRect(x - 44, y - 140, 88, 88);
-      poly(ctx, [[x + 8, y - 100], [x + 86, y - 116], [x + 86, y - 82]], 'rgba(255,236,170,0.4)');
+      const sweep = Math.sin(sceneT * 0.0009) * 15;
+      poly(ctx, [[x + 8, y - 100], [x + 88, y - 118 + sweep], [x + 88, y - 80 + sweep]], 'rgba(255,236,170,0.38)');
     }
     rr(ctx, x - 11, y - 104, 22, 17, 3);
     ctx.fillStyle = o.lit ? '#ffe082' : '#546e7a'; ctx.fill();
@@ -533,7 +779,8 @@ function drawLandmark(ctx, town, o, x, y) {
     rr(ctx, x - 17, y - 88, 34, 18, 4);
     ctx.fillStyle = '#eceff1'; ctx.fill();
     ctx.strokeStyle = '#455a64'; ctx.lineWidth = 1.6; ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(x + 16, y - 98, 21, 13, -0.5, 0, Math.PI * 2);
+    ctx.beginPath(); ctx.ellipse(x + 16, y - 98, 21, 13,
+      -0.5 + Math.sin(sceneT * 0.0011) * 0.45, 0, Math.PI * 2);
     ctx.fillStyle = '#cfd8dc'; ctx.fill(); ctx.stroke();
     ellipse(ctx, x + 16, y - 98, 4, 4, o.lit ? '#e53935' : '#78909c');
     if (o.lit) ellipse(ctx, x + 16, y - 98, 10, 8, 'rgba(229,57,53,0.22)');
@@ -547,7 +794,7 @@ function drawLandmark(ctx, town, o, x, y) {
     poly(ctx, [[x - 16, y - 66], [x + 16, y - 66], [x, y - 84]], o.colour);
     ellipse(ctx, x, y - 46, 6, 7, o.lit ? '#ffd94d' : '#5d6d7e');
     plaque(ctx, x, y - 18, o.num);
-    const ang = (o.winSeed % 40) / 40 * Math.PI;
+    const ang = (o.winSeed % 40) / 40 * Math.PI + sceneT * 0.00045;
     ctx.save(); ctx.translate(x, y - 74); ctx.rotate(ang);
     for (let i = 0; i < 4; i++) {
       ctx.save(); ctx.rotate((i * Math.PI) / 2);
@@ -575,6 +822,9 @@ function drawLandmark(ctx, town, o, x, y) {
     ellipse(ctx, x, y - 18, 11, 6, '#fdf6dd');
     ellipse(ctx, x, y - 19.5, 11, 5, '#e53935');
     for (let i = 0; i < 7; i++) {
+      const flick = 0.8 + Math.sin(sceneT * 0.014 + i * 1.8) * 0.2;
+      if (o.lit) ellipse(ctx, x - 36 + i * 12, y - 70 - Math.sin(i / 6 * Math.PI) * 6,
+        7, 8, `rgba(255,217,77,${0.25 * flick})`);
       ellipse(ctx, x - 36 + i * 12, y - 70 - Math.sin(i / 6 * Math.PI) * 6, 3.6, 4.6,
         o.lit ? '#ffd94d' : '#78909c');
     }

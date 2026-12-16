@@ -1,8 +1,8 @@
 // Logic tests for THE FORGER'S MODEL TOWNS.
 // Run: node tests/logic.test.mjs   (exit code 0 = all green)
 import assert from 'node:assert/strict';
-import { SETS, SUSPECTS, SLIP_TYPES, SLIPS_PER_TOWN, CULPRIT, evidenceScores } from '../game/src/data.js';
-import { buildTown, allTownMeta, project, GRID_W, GRID_H } from '../game/src/town.js';
+import { SETS, SUSPECTS, SLIP_TYPES, SLIPS_PER_TOWN, CULPRIT, evidenceScores, verifierRank } from '../game/src/data.js';
+import { buildTown, buildDailyTown, dailyTownMeta, allTownMeta, project, GRID_W, GRID_H } from '../game/src/town.js';
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed++; console.log('ok -', name); };
@@ -93,9 +93,9 @@ check('the forgery really differs: omitted objects vanish, others mutate', () =>
   }
 });
 
-check('towns are dense: 40+ objects each', () => {
+check('towns are dense: 60+ objects each', () => {
   for (let s = 0; s < 6; s++) for (let t = 0; t < 4; t++) {
-    assert.ok(buildTown(s, t).objects.length >= 40);
+    assert.ok(buildTown(s, t).objects.length >= 60);
   }
 });
 
@@ -121,6 +121,29 @@ check('six suspects, each with a distinct signature pair', () => {
   const pairs = new Set(SUSPECTS.map((s) => s.types.slice().sort().join('+')));
   assert.equal(pairs.size, 6);
   for (const s of SUSPECTS) for (const t of s.types) assert.ok(SLIP_TYPES.includes(t));
+});
+
+check('daily town: date-seeded bonus, 11 slips, all types, deterministic', () => {
+  const a = buildDailyTown('2026-12-16');
+  const b = buildDailyTown('2026-12-16');
+  const c = buildDailyTown('2026-12-17');
+  assert.equal(a.slips.length, 11);
+  assert.equal(a.dailyDate, '2026-12-16');
+  assert.equal(new Set(a.slips.map((x) => x.type)).size, 8);
+  assert.deepEqual(a.slips.map((x) => x.sentence), b.slips.map((x) => x.sentence));
+  assert.notDeepEqual(a.slips.map((x) => x.sentence), c.slips.map((x) => x.sentence));
+  const meta = dailyTownMeta('2026-12-16');
+  assert.equal(meta.slips, 11);
+  assert.ok(meta.short && meta.timeOfDay, 'daily meta names shelf and time');
+  // The bonus never inflates the case numbers.
+  assert.equal(allTownMeta().length, 24);
+});
+
+check('verifier rank climbs with cleared towns', () => {
+  assert.match(verifierRank(0), /Apprentice/);
+  assert.match(verifierRank(4), /Journeyman/);
+  assert.match(verifierRank(14), /Master Verifier/);
+  assert.match(verifierRank(24), /Chief Examiner/);
 });
 
 console.log(`\n${passed} checks passed.`);

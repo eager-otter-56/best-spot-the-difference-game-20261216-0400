@@ -110,3 +110,20 @@ export function evidenceScores(foundTypes) {
   }
   return scores;
 }
+
+// Guild rank: the examiner's title climbs as shelves are cleared.
+export const VERIFIER_RANKS = [
+  [24, 'Chief Examiner of the Guild'],
+  [18, 'Grand Master Verifier'],
+  [12, 'Master Verifier'],
+  [8, 'Adept Verifier'],
+  [4, 'Journeyman Verifier'],
+  [0, 'Apprentice Verifier'],
+];
+
+export function verifierRank(clearedCount) {
+  for (const [need, title] of VERIFIER_RANKS) {
+    if (clearedCount >= need) return title;
+  }
+  return VERIFIER_RANKS[VERIFIER_RANKS.length - 1][1];
+}

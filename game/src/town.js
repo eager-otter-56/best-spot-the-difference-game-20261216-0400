@@ -2,7 +2,7 @@
 // of buildings, trees, lamps, people, signs and crates; then the forger's
 // slips are chosen from real objects and applied to a copy, each slip
 // carrying its type, a ledger sentence, and a click position.
-import { makeRng } from './rng.js';
+import { makeRng, hashSeed } from './rng.js';
 import { SETS, SLIPS_PER_TOWN, SLIP_TYPES, SUSPECTS, CULPRIT, TIMES_OF_DAY } from './data.js';
 
 export const GRID_W = 10;
@@ -55,11 +55,11 @@ export function townSeed(setIdx, townIdx) {
   return `forgers-model-towns/${SETS[setIdx].id}/${townIdx}`;
 }
 
-export function buildTown(setIdx, townIdx) {
+export function buildTown(setIdx, townIdx, opts = {}) {
   const theme = SETS[setIdx];
-  const rng = makeRng(townSeed(setIdx, townIdx));
-  const slipCount = SLIPS_PER_TOWN[townIdx];
-  const timeOfDay = TIMES_OF_DAY[(setIdx + townIdx) % 4];
+  const rng = makeRng(opts.seed || townSeed(setIdx, townIdx));
+  const slipCount = opts.slips || SLIPS_PER_TOWN[townIdx];
+  const timeOfDay = opts.timeOfDay || TIMES_OF_DAY[(setIdx + townIdx) % 4];
 
   // --- lay out the diorama -------------------------------------------------
   const pathCells = new Set();
@@ -86,7 +86,7 @@ export function buildTown(setIdx, townIdx) {
   });
 
   const buildingNames = rng.shuffle(BUILDING_NAMES);
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 16; i++) {
     const [gx, gy] = take();
     add({
       kind: 'building', gx, gy, name: buildingNames[i % buildingNames.length],
@@ -94,10 +94,12 @@ export function buildTown(setIdx, townIdx) {
       h: rng.int(34, 74), floors: rng.int(1, 3),
       lit: rng.chance(0.75), winSeed: rng.int(1, 99999),
       awning: rng.chance(0.55), chimney: rng.chance(0.6),
+      dormer: rng.chance(0.5), balcony: rng.chance(0.45),
+      flowers: rng.chance(0.6), finial: rng.chance(0.4),
       signWord: rng.chance(0.5) ? rng.pick(theme.signWords) : null,
     });
   }
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 11; i++) {
     const [gx, gy] = take();
     add({
       kind: 'tree', gx, gy, name: rng.pick(TREE_NAMES),
@@ -105,11 +107,11 @@ export function buildTown(setIdx, townIdx) {
       fruit: rng.chance(0.4), winSeed: rng.int(1, 9999),
     });
   }
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     const [gx, gy] = take();
     add({ kind: 'lamp', gx, gy, name: 'the street lamp', lit: true, colour: '#f7c948' });
   }
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     const [gx, gy] = take();
     add({
       kind: 'crate', gx, gy, name: rng.pick(['the crate stack', 'the barrel pile', 'the fish boxes', 'the tea chests']),
@@ -124,7 +126,7 @@ export function buildTown(setIdx, townIdx) {
       flip: false, colour: rng.pick(theme.roofs),
     });
   }
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     const [gx, gy] = take();
     add({
       kind: 'flag', gx, gy, name: rng.pick(['the banner', 'the pennant', 'the festival flag']),
@@ -132,7 +134,7 @@ export function buildTown(setIdx, townIdx) {
       dir: rng.chance(0.5) ? 1 : -1, flip: false, pattern: rng.int(0, 2),
     });
   }
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const [gx, gy] = take();
     add({
       kind: 'stall', gx, gy, name: rng.pick(['the market stall', 'the cake stall', 'the ribbon stall']),
@@ -143,7 +145,7 @@ export function buildTown(setIdx, townIdx) {
   // People stroll the two paths, so they never hide inside a building.
   const personNames = rng.shuffle(PERSON_NAMES);
   const coats = ['#c0392b', '#2874a6', '#148f77', '#b7950b', '#7d3c98', '#ca6f1e', '#2e4053'];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 11; i++) {
     const onRow = rng.chance(0.55);
     const gx = onRow ? rng.range(0.4, 9.4) : 5 + rng.range(-0.25, 0.25);
     const gy = onRow ? 4 + rng.range(-0.25, 0.25) : rng.range(0.4, 7.4);
@@ -156,14 +158,15 @@ export function buildTown(setIdx, townIdx) {
 
   // Decorative scatter: flowers, stones, tufts — texture, never slips.
   const decor = [];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 175; i++) {
     decor.push({
       gx: rng.range(0, GRID_W - 0.2), gy: rng.range(0, GRID_H - 0.2),
-      kind: rng.int(0, 2), colour: rng.pick(['#ffffff', '#f7c948', '#ef9a9a', '#a5d6a7', '#90caf9']),
+      kind: rng.int(0, 3),
+      colour: rng.pick(['#ffffff', '#f7c948', '#ef9a9a', '#a5d6a7', '#90caf9', '#ce93d8', '#ffab91']),
     });
   }
   const birds = [];
-  for (let i = 0; i < 5; i++) birds.push({ x: rng.range(0.05, 0.95), y: rng.range(0.04, 0.3), s: rng.range(0.7, 1.3) });
+  for (let i = 0; i < 7; i++) birds.push({ x: rng.range(0.05, 0.95), y: rng.range(0.04, 0.3), s: rng.range(0.7, 1.3) });
 
   // --- choose the forger's slips -------------------------------------------
   // Every type appears at least once (the chips row must tell the truth);
@@ -279,7 +282,8 @@ export function buildTown(setIdx, townIdx) {
 
   return {
     setIdx, townIdx, theme,
-    name: theme.towns[townIdx],
+    name: opts.name || theme.towns[townIdx],
+    dailyDate: opts.dailyDate || null,
     timeOfDay,
     objects, forgedObjects, slips, decor, birds,
     pathCells,
@@ -299,4 +303,29 @@ export function allTownMeta() {
     }
   }
   return out;
+}
+
+// The Daily Town: a bonus forgery seeded by the calendar date — a new
+// town every day, 11 slips, on top of (never instead of) the 24/264 case.
+export const DAILY_SLIPS = 11;
+
+export function dailyTownMeta(dateStr) {
+  const h = hashSeed('forgers-model-towns/daily/' + dateStr);
+  const setIdx = h % SETS.length;
+  return {
+    date: dateStr, setIdx, slips: DAILY_SLIPS,
+    setName: SETS[setIdx].name, short: SETS[setIdx].short,
+    timeOfDay: TIMES_OF_DAY[(h >>> 3) % 4],
+  };
+}
+
+export function buildDailyTown(dateStr) {
+  const meta = dailyTownMeta(dateStr);
+  return buildTown(meta.setIdx, 2, {
+    seed: 'forgers-model-towns/daily/' + dateStr,
+    slips: DAILY_SLIPS,
+    name: 'The Daily Forgery',
+    timeOfDay: meta.timeOfDay,
+    dailyDate: dateStr,
+  });
 }
