@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { SETS, SUSPECTS, SLIP_TYPES, SLIPS_PER_TOWN, CULPRIT, evidenceScores, verifierRank } from '../game/src/data.js';
 import { buildTown, buildDailyTown, dailyTownMeta, allTownMeta, project, GRID_W, GRID_H } from '../game/src/town.js';
+import { sceneScale, mapScenePoint } from '../game/src/iso.js';
 
 let passed = 0;
 const check = (name, fn) => { fn(); passed++; console.log('ok -', name); };
@@ -144,6 +145,36 @@ check('verifier rank climbs with cleared towns', () => {
   assert.match(verifierRank(4), /Journeyman/);
   assert.match(verifierRank(14), /Master Verifier/);
   assert.match(verifierRank(24), /Chief Examiner/);
+});
+
+check('sealed evidence: types during play, sentences exist to unseal', () => {
+  // During play the UI shows type + count only; the accusation unseals
+  // real ledger sentences, culprit signature first. Both must exist.
+  const sig = SUSPECTS[CULPRIT].types;
+  let sealed = 0, unsealable = 0;
+  for (let si = 0; si < 6; si++) for (let ti = 0; ti < 4; ti++) {
+    for (const sl of buildTown(si, ti).slips) {
+      assert.ok(SLIP_TYPES.includes(sl.type));
+      sealed++;
+      if (sig.includes(sl.type) && sl.sentence.length > 12) unsealable++;
+    }
+  }
+  assert.equal(sealed, 264);
+  assert.ok(unsealable >= 100, `signature sentences to unseal: ${unsealable}`);
+});
+
+check('bigger play panels: every slip maps inside the panel', () => {
+  const panel = { x: 10, y: 70, w: 624, h: 458 };
+  assert.ok(sceneScale(panel) > 1, 'play scene paints larger than the virtual card');
+  assert.equal(sceneScale({ x: 0, y: 0, w: 618, h: 402 }), 1, 'thumbnails stay 1:1');
+  for (let si = 0; si < 6; si++) for (let ti = 0; ti < 4; ti++) {
+    for (const sl of buildTown(si, ti).slips) {
+      const v = project(sl.gx, sl.gy, 276, 84);
+      const m = mapScenePoint(panel, v.x, v.y + sl.dy);
+      assert.ok(m.x > panel.x && m.x < panel.x + panel.w, `slip x in panel: ${m.x}`);
+      assert.ok(m.y > panel.y && m.y < panel.y + panel.h, `slip y in panel: ${m.y}`);
+    }
+  }
 });
 
 console.log(`\n${passed} checks passed.`);

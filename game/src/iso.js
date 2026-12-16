@@ -23,6 +23,20 @@ export function panelOrigin(panel) {
   return { ox: panel.x + panel.w / 2 - 33, oy: panel.y + 84 };
 }
 
+// The play panels are taller than the virtual 618x402 scene card. Rather
+// than leave empty sky, the whole model is painted 9% larger and centred,
+// so every part reads bigger at thumbnail size (the anti-crush measure).
+// Thumbnails keep the virtual card at 1:1.
+export function sceneScale(panel) { return panel.h > 420 ? 1.09 : 1; }
+export function mapScenePoint(panel, x, y) {
+  const s = sceneScale(panel);
+  if (s === 1) return { x: panel.x + x, y: panel.y + y };
+  return {
+    x: panel.x + panel.w / 2 + 8 + (x - 309) * s,
+    y: panel.y + 16 + y * s,
+  };
+}
+
 function poly(ctx, pts, fill, stroke) {
   ctx.beginPath();
   ctx.moveTo(pts[0][0], pts[1 - 1][1]);
@@ -53,12 +67,26 @@ const TIME_TINT = {
   'golden hour': 'rgba(255,170,60,0.15)', dusk: 'rgba(70,60,140,0.20)',
 };
 
-export function drawScene(ctx, town, objects, panel, label, labelSub) {
+export function drawScene(ctx, town, objects, realPanel, label, labelSub) {
   const theme = town.theme;
+  const panel = { x: 0, y: 0, w: 618, h: 402 };
   const { ox, oy } = panelOrigin(panel);
   ctx.save();
-  rr(ctx, panel.x, panel.y, panel.w, panel.h, 14);
+  rr(ctx, realPanel.x, realPanel.y, realPanel.w, realPanel.h, 14);
   ctx.clip();
+  // Sky fills the real panel first, then the model paints scaled.
+  const skyFill = ctx.createLinearGradient(0, realPanel.y, 0, realPanel.y + realPanel.h);
+  skyFill.addColorStop(0, theme.sky[0]); skyFill.addColorStop(0.55, theme.sky[1]);
+  skyFill.addColorStop(1, shade(theme.ground[1], 0.92));
+  ctx.fillStyle = skyFill;
+  ctx.fillRect(realPanel.x, realPanel.y, realPanel.w, realPanel.h);
+  const sc = sceneScale(realPanel);
+  if (sc !== 1) {
+    ctx.transform(sc, 0, 0, sc,
+      realPanel.x + realPanel.w / 2 + 8 - 309 * sc, realPanel.y + 16);
+  } else {
+    ctx.translate(realPanel.x, realPanel.y);
+  }
 
   // Workshop backdrop inside the panel: painted sky card behind the model.
   const sky = ctx.createLinearGradient(0, panel.y, 0, panel.y + panel.h);
@@ -294,7 +322,7 @@ export function drawScene(ctx, town, objects, panel, label, labelSub) {
   }
 
   // Decor scatter under the objects.
-  for (const d of town.decor) {
+  for (const d of town.decor.slice(0, 115)) {
     const p = project(d.gx, d.gy, ox, oy);
     if (d.kind === 3) {
       // A flower bed: soil patch with a cluster of blooms.
@@ -338,24 +366,24 @@ export function drawScene(ctx, town, objects, panel, label, labelSub) {
   ctx.restore();
 
   // Panel frame, brass corners, and the ORIGINAL / FORGERY plate.
-  rr(ctx, panel.x, panel.y, panel.w, panel.h, 14);
+  rr(ctx, realPanel.x, realPanel.y, realPanel.w, realPanel.h, 14);
   ctx.strokeStyle = '#c9a227'; ctx.lineWidth = 3; ctx.stroke();
-  rr(ctx, panel.x + 4, panel.y + 4, panel.w - 8, panel.h - 8, 11);
+  rr(ctx, realPanel.x + 4, realPanel.y + 4, realPanel.w - 8, realPanel.h - 8, 11);
   ctx.strokeStyle = 'rgba(201,162,39,0.4)'; ctx.lineWidth = 1; ctx.stroke();
-  for (const [cx, cy] of [[panel.x + 12, panel.y + 12], [panel.x + panel.w - 12, panel.y + 12],
-    [panel.x + 12, panel.y + panel.h - 12], [panel.x + panel.w - 12, panel.y + panel.h - 12]]) {
+  for (const [cx, cy] of [[realPanel.x + 12, realPanel.y + 12], [realPanel.x + realPanel.w - 12, realPanel.y + 12],
+    [realPanel.x + 12, realPanel.y + realPanel.h - 12], [realPanel.x + realPanel.w - 12, realPanel.y + realPanel.h - 12]]) {
     ellipse(ctx, cx, cy, 4.5, 4.5, '#e8c766');
     ellipse(ctx, cx - 1, cy - 1, 1.8, 1.8, '#fff3c4');
   }
-  const pw = 196, px = panel.x + panel.w / 2 - pw / 2, py = panel.y + panel.h - 34;
+  const pw = 196, px = realPanel.x + realPanel.w / 2 - pw / 2, py = realPanel.y + realPanel.h - 34;
   rr(ctx, px, py, pw, 27, 6);
   ctx.fillStyle = label === 'ORIGINAL' ? '#274d3d' : '#6e1f1f'; ctx.fill();
   ctx.strokeStyle = '#e8c766'; ctx.lineWidth = 1.6; ctx.stroke();
   ctx.fillStyle = '#fdf6dd'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = 'bold 15px Georgia, serif';
-  ctx.fillText(`◆ ${label} ◆`, panel.x + panel.w / 2, py + 10);
+  ctx.fillText(`◆ ${label} ◆`, realPanel.x + realPanel.w / 2, py + 10);
   ctx.font = '10px Georgia, serif'; ctx.fillStyle = '#e8d9a8';
-  ctx.fillText(labelSub, panel.x + panel.w / 2, py + 21.5);
+  ctx.fillText(labelSub, realPanel.x + realPanel.w / 2, py + 21.5);
 }
 
 function drawBunting(ctx, panel, colours, seed) {

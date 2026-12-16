@@ -8,11 +8,11 @@ Someone held a key to the midnight workshop. Shelf by shelf, the miniature
 model towns were copied in the dark — and every copy carries **slips**, the
 forger's little mistakes. You are the guild's examiner. Compare each
 **ORIGINAL** with its **FORGERY**, ring every slip, write it into the
-evidence ledger, and read the pattern: six suspects, each with a signature
+sealed evidence, and read the pattern: six suspects, each with a signature
 pair of slip types. When the ledger is heavy enough, open the case file and
 **name the forger**.
 
-![Mid-play: ten slips ringed and ledgered, three still hiding](screenshots/1-cover.jpg)
+![Mid-play: ten slips ringed and sealed by type, three still hiding](screenshots/1-cover.jpg)
 
 ## The case in numbers
 
@@ -25,7 +25,7 @@ pair of slip types. When the ledger is heavy enough, open the case file and
   Arctic Station, the Sky Gardens, and the Festival Town. Each has its own
   palette, trees, signs, and landmark: lighthouse, pagoda, gilded dome,
   radar tower, windmill, festival stage.
-- **8 slip types**, shown as a live chips row with found/total pips:
+- **8 slip types**, in a tabbed desk strip with found/total pips:
   `OMITTED` (a thing simply is not there), `TINTED` (a colour repainted
   wrong), `TURNED` (a sign or flag rotated), `COUNTED` (one too many, or
   one too few), `MIRRORED` (left and right swapped), `NUMERAL` (a number
@@ -45,14 +45,20 @@ pair of slip types. When the ledger is heavy enough, open the case file and
    unlock the next on its shelf). Towns run dawn → midday → golden hour →
    dusk as you climb.
 2. **Click a difference on either model** — original or forgery, both count.
-   Found slips get numbered twin rings on both panels and a sentence in the
-   **evidence ledger** ("the lighthouse lamp was never lit in the forgery").
+   Found slips get numbered twin rings on both panels and a wax-sealed
+   chip in the **sealed evidence** tab — type + count only. Where each slip
+   hid is *not* written down; the ledger sentences unseal only at the
+   accusation, so you deduce the forger from habits, not an answer key.
 3. **Quick finds build your streak multiplier** (watch it catch fire);
    wrong clicks cost 10 seconds and break the streak. The huge **SLIPS
    LEFT** counter, timer, score, streak, accuracy, and hints live in the
    brass top bar.
-4. **[L] Twin Loupe** — the signature instrument: two huge brass-rimmed
-   magnifiers, one on each model at mirrored positions, moving as one glass.
+4. **Zoom is standard equipment** — the twin loupe (two huge brass-rimmed
+   magnifiers at mirrored positions, moving as one glass) is on by default
+   and follows your mouse; the wheel or the ZOOM button steps
+   1.5× → 1.9× → 2.5× → off, and **[L]** toggles it. The pictures own the
+   desk: evidence, suspects, and slip types share one tab strip below
+   (click a tab or press **[Tab]**) instead of squeezing the models.
 5. **Hold [Space] (or [B], or the BLINK button) — the Blink Comparator**:
    the forgery panel flips to the original while held, so slips jump out
    by flicker, like an astronomer's blink comparator hunting asteroids.
@@ -64,7 +70,7 @@ pair of slip types. When the ledger is heavy enough, open the case file and
    suspects' evidence meters fill from your ledger, select with **[1–6]**,
    and accuse with **[Enter]**.
 
-Keys: `L` loupe · hold `Space`/`B` blink comparator · `H` hint · `C` case
+Keys: `L` zoom · `Tab` desk tabs · hold `Space`/`B` blink comparator · `H` hint · `C` case
 file · `R` restart town · `Esc` atlas/back · `1–6` select suspect (or jump
 to a shelf in the atlas). The atlas also carries the **Daily Town** button
 and your **verifier rank** (Apprentice → Chief Examiner as shelves clear;
