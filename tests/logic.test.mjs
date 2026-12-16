@@ -1,0 +1,126 @@
+// Logic tests for THE FORGER'S MODEL TOWNS.
+// Run: node tests/logic.test.mjs   (exit code 0 = all green)
+import assert from 'node:assert/strict';
+import { SETS, SUSPECTS, SLIP_TYPES, SLIPS_PER_TOWN, CULPRIT, evidenceScores } from '../game/src/data.js';
+import { buildTown, allTownMeta, project, GRID_W, GRID_H } from '../game/src/town.js';
+
+let passed = 0;
+const check = (name, fn) => { fn(); passed++; console.log('ok -', name); };
+
+check('there are 6 sets of 4 towns = 24 dioramas', () => {
+  assert.equal(SETS.length, 6);
+  assert.equal(allTownMeta().length, 24);
+  for (const set of SETS) assert.equal(set.towns.length, 4);
+});
+
+check('slip ladder is 9/10/12/13 per set, 264 in total', () => {
+  assert.deepEqual(SLIPS_PER_TOWN, [9, 10, 12, 13]);
+  let total = 0;
+  for (let s = 0; s < 6; s++) {
+    let setTotal = 0;
+    for (let t = 0; t < 4; t++) {
+      const town = buildTown(s, t);
+      assert.equal(town.slips.length, SLIPS_PER_TOWN[t], `${town.name} slip count`);
+      setTotal += town.slips.length;
+    }
+    assert.equal(setTotal, 44);
+    total += setTotal;
+  }
+  assert.equal(total, 264);
+});
+
+check('generation is deterministic: same seed, same town, same slips', () => {
+  for (const [s, t] of [[0, 3], [2, 1], [5, 2]]) {
+    const a = buildTown(s, t);
+    const b = buildTown(s, t);
+    assert.deepEqual(
+      a.slips.map((x) => [x.type, x.objId, x.sentence]),
+      b.slips.map((x) => [x.type, x.objId, x.sentence]),
+    );
+    assert.deepEqual(
+      a.objects.map((o) => [o.kind, o.gx, o.gy]),
+      b.objects.map((o) => [o.kind, o.gx, o.gy]),
+    );
+  }
+});
+
+check('different towns are genuinely different dioramas', () => {
+  const layouts = new Set();
+  for (let s = 0; s < 6; s++) for (let t = 0; t < 4; t++) {
+    const town = buildTown(s, t);
+    layouts.add(town.objects.map((o) => o.kind[0] + o.gx + ',' + o.gy).join('|'));
+  }
+  assert.equal(layouts.size, 24);
+});
+
+check('every slip has a type, a ledger sentence, and an in-bounds position', () => {
+  for (let s = 0; s < 6; s++) for (let t = 0; t < 4; t++) {
+    const town = buildTown(s, t);
+    const ids = new Set();
+    for (const slip of town.slips) {
+      assert.ok(SLIP_TYPES.includes(slip.type), `type ${slip.type}`);
+      assert.ok(slip.sentence.length > 18, `sentence: ${slip.sentence}`);
+      assert.ok(slip.gx >= -0.5 && slip.gx < GRID_W && slip.gy >= -0.5 && slip.gy < GRID_H);
+      assert.ok(slip.r >= 28 && slip.r <= 48, 'click radius');
+      assert.ok(!ids.has(slip.objId), 'no object carries two slips');
+      ids.add(slip.objId);
+      const p = project(slip.gx, slip.gy, 300, 90);
+      assert.ok(p.x > -60 && p.x < 680 && p.y + slip.dy > -40 && p.y < 460);
+    }
+    // Every one of the eight types appears in every town (chips tell truth).
+    const present = new Set(town.slips.map((x) => x.type));
+    assert.equal(present.size, 8, `${town.name} covers all 8 types`);
+  }
+});
+
+check('the forgery really differs: omitted objects vanish, others mutate', () => {
+  for (let s = 0; s < 6; s++) for (let t = 0; t < 4; t++) {
+    const town = buildTown(s, t);
+    const omitted = town.slips.filter((x) => x.type === 'OMITTED').length;
+    assert.equal(town.forgedObjects.length, town.objects.length - omitted);
+    const origById = new Map(town.objects.map((o) => [o.id, o]));
+    for (const slip of town.slips) {
+      if (slip.type === 'OMITTED') continue;
+      const orig = origById.get(slip.objId);
+      const forged = town.forgedObjects.find((o) => o.id === slip.objId);
+      assert.ok(forged, 'forged object exists');
+      assert.notDeepEqual(
+        [forged.roof, forged.colour, forged.dir, forged.count, forged.flip, forged.num, forged.gx, forged.lit],
+        [orig.roof, orig.colour, orig.dir, orig.count, orig.flip, orig.num, orig.gx, orig.lit],
+        `${town.name}: ${slip.type} slip must change something visible`,
+      );
+    }
+  }
+});
+
+check('towns are dense: 40+ objects each', () => {
+  for (let s = 0; s < 6; s++) for (let t = 0; t < 4; t++) {
+    assert.ok(buildTown(s, t).objects.length >= 40);
+  }
+});
+
+check('the evidence names the culprit: her signature leads the ledger', () => {
+  const allTypes = [];
+  for (let s = 0; s < 6; s++) for (let t = 0; t < 4; t++) {
+    allTypes.push(...buildTown(s, t).slips.map((x) => x.type));
+  }
+  assert.equal(allTypes.length, 264);
+  const scores = evidenceScores(allTypes);
+  const best = scores.indexOf(Math.max(...scores));
+  assert.equal(best, CULPRIT, `scores ${scores} should peak at the culprit`);
+  // And she already leads after the first shelf is cleared.
+  const firstShelf = [];
+  for (let t = 0; t < 4; t++) firstShelf.push(...buildTown(0, t).slips.map((x) => x.type));
+  const shelfScores = evidenceScores(firstShelf);
+  assert.equal(shelfScores.indexOf(Math.max(...shelfScores)), CULPRIT);
+  console.log('   evidence over 264 slips:', SUSPECTS.map((s, i) => `${s.name.split(' ')[0]}=${scores[i]}`).join(' '));
+});
+
+check('six suspects, each with a distinct signature pair', () => {
+  assert.equal(SUSPECTS.length, 6);
+  const pairs = new Set(SUSPECTS.map((s) => s.types.slice().sort().join('+')));
+  assert.equal(pairs.size, 6);
+  for (const s of SUSPECTS) for (const t of s.types) assert.ok(SLIP_TYPES.includes(t));
+});
+
+console.log(`\n${passed} checks passed.`);
